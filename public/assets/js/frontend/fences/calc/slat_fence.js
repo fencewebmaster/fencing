@@ -62,8 +62,7 @@ SlatFenceCalc = {
 
     /**
      * Numeric FSQ-parity value from the fence's own writable/fences config (via fc_data):
-     * panel_end_allowance_mm, slat_length_deduction_mm, sfs_length_deduction_mm,
-     * spacers_per_slat. Slat and Slat Infill each carry their own copy; keys shared by the
+     * panel_end_allowance_mm, spacers_per_slat. Slat and Slat Infill each carry their own copy; keys shared by the
      * geometry helpers must be kept equal in both files, so lookup falls through
      * slat → slat_fence_infill for callers with no section context. parseFloat, never
      * parseInt — gap pitches are floats (9.3 / 21.1) and would silently truncate.
@@ -116,17 +115,14 @@ SlatFenceCalc = {
         return null;
     },
 
-    /** Cut deduction per slat: panel width − this = slat length (FSQ F83/F215 = 16 mm). */
+    /** Cut deduction per slat: panel width − this = slat length (the Quickscreen sheet's 15 mm; FSQ F83/F215 took 16). */
     getSlatLengthDeductionMm: function(fenceSlug) {
-        return this.getSlatConfigNumber(fenceSlug, 'slat_length_deduction_mm', 16);
+        return this.slatQuickscreenSlatDeductionMm;
     },
 
-    /** SFS side-frame cut length = panel height − this (FSQ F86/F238 = 6 mm; the one 3 mm cap at a Quickscreen gap). */
+    /** SFS side-frame cut length = panel height − the one 3 mm cap, at every gap (FSQ F86/F238 took 6 at an Xpress gap). */
     getSfsLengthDeductionMm: function(fenceSlug, gapPitch) {
-        if (this.isSlatQuickscreenGapPitch(gapPitch)) {
-            return this.slatQuickscreenCapMm;
-        }
-        return this.getSlatConfigNumber(fenceSlug, 'sfs_length_deduction_mm', 6);
+        return this.slatQuickscreenCapMm;
     },
 
     /** Spacers consumed per slat (FSQ F235/F522 multiply rows × panels × 2). */
@@ -178,6 +174,13 @@ SlatFenceCalc = {
             return exactMm > 0 ? Math.ceil(exactMm / 1000 - 1e-9) : 0;
         }
         return Math.round(formMetres);
+    },
+
+    // The cut slat line: the gates' slats in whole metres rounded up (asked for 30 Nov 2026: 25 slats of 975mm billed 24m),
+    // the fence's as slatBilledMetres() rounds them.
+    slatCutLineMetres: function(styleNorm, gateMm, fenceM, dp) {
+        var gateM = gateMm > 0 ? Math.ceil(gateMm / 1000 - 1e-9) : this.applySlatMetreRoundingDp(gateMm / 1000, 1);
+        return this.slatBilledMetres(styleNorm, gateMm + Math.round(fenceM * 1000), gateM + this.applySlatMetreRoundingDp(fenceM, dp));
     },
 
     /**
@@ -528,7 +531,7 @@ SlatFenceCalc = {
         return this.allocatePooledPacks(weights, Math.ceil(totalMm / 1000 - 1e-9))[pos];
     },
 
-    // Cut slat line for one slat size: gate metres (F404, 1 dp) + fence metres (F214), rounded once per job.
+    // Cut slat line for one slat size: gate metres rounded up + fence metres (F214), each once per job.
     pooledSlatCutQtyForSection: function(sectionIndex, styleNorm, sizeKey, dp) {
         if (!Number.isFinite(sectionIndex) || typeof fcGetPersistedFenceSectionCount !== 'function') {
             return null;
@@ -556,11 +559,7 @@ SlatFenceCalc = {
         var pos = indexes.indexOf(sectionIndex);
         if (pos < 0) return null;
 
-        var total = this.slatBilledMetres(
-            styleNorm,
-            gateMm + fenceMm,
-            this.applySlatMetreRoundingDp(gateMm / 1000, 1) + this.applySlatMetreRoundingDp(fenceMm / 1000, dp)
-        );
+        var total = this.slatCutLineMetres(styleNorm, gateMm, fenceMm / 1000, dp);
         return this.allocatePooledPacks(weights, Math.max(0, total))[pos];
     },
 
@@ -716,6 +715,9 @@ SlatFenceCalc = {
     // Quickscreen screen: one 3mm cap, not two end plates, and a height listed to the nearest mm (matched Nov 2026).
     slatXpressGapPitchesMm: [0, 5, 9, 9.3, 20, 21.1],
     slatQuickscreenCapMm: 3,
+    // Its Quickscreen sheet cuts a slat at the opening − 15 and a side frame at the height − the cap. Both are used at
+    // every gap (asked for 30 Nov 2026), so the fence files' 16 and 6, the Xpress sheet's figures, are no longer read.
+    slatQuickscreenSlatDeductionMm: 15,
 
     isSlatQuickscreenGapPitch: function(gapPitch) {
         var g = parseFloat(gapPitch);
@@ -865,8 +867,8 @@ SlatFenceCalc = {
         ) {
             return 0;
         }
-        // A height on GO's list is the screen GO makes at it. It rounds 0, 5, 9 and 20mm gaps down: 1936 at 65 / 9 is
-        // 26 slats, where the rule below needs 1936.3 and gave 25.
+        // A height on GO's list is the screen GO makes at it: 1766 at 65 / 0 is its Quickscreen 27 slats, where the
+        // Xpress rule below needs 1769 and gives 26.
         var listed = this.slatListedSlatsAtHeight(h, s, g, fenceSlug);
         if (listed > 0) {
             return listed;
@@ -874,6 +876,9 @@ SlatFenceCalc = {
         var rows = Math.floor((h - clearance) / pitch) + 1;
         // GO lists a Quickscreen height to the nearest mm, so a row is in when its rounded height fits: 1688 at 30mm is 18 rows.
         if (this.isSlatQuickscreenGapPitch(g) && Math.round((rows + 1) * pitch - g + allowance) <= h) {
+            rows += 1;
+        } else if (!this.isSlatQuickscreenGapPitch(g) && Math.floor((rows + 1) * pitch - g + allowance + 1e-9) <= h) {
+            // Its Xpress sheet rounds down, as the 0, 5, 9 and 20mm lists did until 30 Nov: a 444 saved at 65 / 9 is 6 slats.
             rows += 1;
         }
         return rows < 1 ? 0 : rows;
@@ -894,11 +899,16 @@ SlatFenceCalc = {
         if (!Number.isFinite(pitch) || pitch <= 0) {
             return 0;
         }
-        // GO's listed height is the panel's own: rounded to the nearest, 272 of its heights read 1mm over the one picked.
+        // GO's listed height is the panel's own: at 0, 5, 9 and 20mm the rule below is the Xpress sheet's, another figure.
         if (this.slatListedSlatsAtHeight(maxHMm, s, g, fenceSlug) > 0) {
             return Math.round(Number(maxHMm));
         }
-        return Math.round(rows * pitch - g + this.getSlatPanelEndAllowanceMm(undefined, g));
+        var exact = rows * pitch - g + this.getSlatPanelEndAllowanceMm(undefined, g);
+        // A height saved off the Xpress lists before 30 Nov is GO's rounded-down panel, as it was drawn then.
+        if (!this.isSlatQuickscreenGapPitch(g) && Math.floor(exact + 1e-9) === Math.round(Number(maxHMm))) {
+            return Math.round(Number(maxHMm));
+        }
+        return Math.round(exact);
     },
 
     /** Bottom gap (mm) = Max Height − Panel Height (F77 − F80). */

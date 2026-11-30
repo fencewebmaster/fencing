@@ -1992,7 +1992,7 @@ SlatFence = {
      * Besides the slat count it also carries the section's FSQ metre quantities so
      * pooledSlatMetreQtyForSection() can round them once per job: `slatM` (cut slat metres —
      * fence and raked panels only) and `sfsM` (side-frame metres over the SFS-framed panels, cut
-     * at panel height − sfs_length_deduction_mm). `spacerSlats` leaves the gate out and `gate`
+     * at panel height − getSfsLengthDeductionMm()). `spacerSlats` leaves the gate out and `gate`
      * holds its own quantities (computeSlatQsgGateBom), as the old form keeps them apart. `csrMm` is the
      * centre support rail cut for the section: the panel height per rail.
      *
@@ -6215,7 +6215,7 @@ SlatFence = {
      * - GROUT: F423+F344 (cement-in fence + gate cement)
      * - XPL-EP: F239+F523 → F239 = 4 end caps per panel (2 side frames × 2 ends), ordered as
      *   ceil(4 × panelCount / pack_qty[sfs+end_caps]); pack is 2PK, so 2 packs per panel
-     * - XPL-6000-SF: F238+F524 = 2×panelCount×(panel height − sfs_length_deduction_mm)/1000
+     * - XPL-6000-SF: F238+F524 = 2×panelCount×(panel height − getSfsLengthDeductionMm())/1000
      *   metres, rounded once on the job total (pooled via pooledSlatMetreQtyForSection)
      */
     applySlatFormulaFixings: function(array, context, calc, addOrInc) {
@@ -6301,7 +6301,7 @@ SlatFence = {
         // Fence panels only: the old form never frames a gate in SFS (F238, F239).
         var panelCount = panelCountFence;
         if (panelCount > 0) {
-            // FSQ F238/F524 cut side frames at (panel height − 6, or − the 3mm cap at a Quickscreen gap), not the
+            // Side frames are cut at the panel height − the 3mm cap (the Quickscreen sheet; FSQ F238/F524 took 6), not the
             // entered fence height, and round the metres ONCE on the job total — so fence rails pool across
             // sections (same largest-remainder split as spacer packs).
             var pitchForSfs = this.resolveSlatPanelPitchInputs(context, fenceKind);
@@ -6552,7 +6552,7 @@ SlatFence = {
         var gateLines = gate ? this.slatQsgGateLinesForSection(context?.tabIndex, gate) : null;
 
         // FSQ sells fence slats by the METRE of cut slat, not by piece: F214/F5 sum
-        // (panel width − slat_length_deduction_mm) × rows over the panels, and the colour line
+        // (panel width − getSlatLengthDeductionMm()) × rows over the panels, and the colour line
         // (F575) rounds the job total — so the metres pool across sections like spacer packs do.
         // The subtotal is rounded to the old form's display precision first (see
         // slat_metre_rounding_dp): F575 re-reads F214's already-rounded text, so 18.472 m is
@@ -6589,12 +6589,7 @@ SlatFence = {
             );
             slatQty =
                 pooledSlatQty === null
-                    ? this.slatBilledMetres(
-                          styleNorm,
-                          gateSlatMm + Math.round(slatMSection * 1000),
-                          this.applySlatMetreRoundingDp(gateSlatMm / 1000, 1) +
-                              this.applySlatMetreRoundingDp(slatMSection, slatMetreDp)
-                      )
+                    ? this.slatCutLineMetres(styleNorm, gateSlatMm, slatMSection, slatMetreDp)
                     : pooledSlatQty;
         }
         if (slatQty > 0) {
@@ -6717,7 +6712,7 @@ window.addEventListener('resize', function() {
             'getSlatGapPitchConfigMm', 'getSlatLengthDeductionMm', 'getSfsLengthDeductionMm',
             'getSpacersPerSlat', 'getSlatMetreRoundingDp', 'applySlatMetreRoundingDp',
             'allocatePooledPacks', 'pooledSlatSpacerPacksForSection', 'pooledSlatMetreQtyForSection',
-            'pooledSlatCutQtyForSection', 'slatSpacerPacksFromTotals', 'slatBilledMetres',
+            'pooledSlatCutQtyForSection', 'slatSpacerPacksFromTotals', 'slatBilledMetres', 'slatCutLineMetres',
             'slatGatePostOptions', 'slatGateRunCountAdjustMm', 'slatGateBomFromControls', 'slatGateBomFromValues',
             'slatGateRowsForDisplay', 'computeSlatQsgGateBom', 'slatQsgGateLinesForSection', 'pooledSlatQsScrewPacksForSection',
             'getSlatPanelEndAllowanceMm', 'isSlatQuickscreenGapPitch', 'gapSlugToPitchMm', 'countSlatPanelRowsFromMaxHeightMm',

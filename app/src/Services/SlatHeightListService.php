@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Fc\Admin\Services;
 
 /**
- * GO's Slat fence heights: every height its cut-to-size order form (V9.03) offers in its Height dropdowns. The list
- * behind the Slat style's `fence_heights_mm` setting, read by the Fence Styles editor's "Load GO's heights".
+ * GO's Slat fence heights: every height the CTS - Quickscreen sheet of its cut-to-size order form (V9.03) offers in its
+ * Height dropdown. The list behind the Slat style's `fence_heights_mm` setting, read by the Fence Styles editor's "Load
+ * GO's heights".
  */
 final class SlatHeightListService
 {
@@ -25,14 +26,12 @@ final class SlatHeightListService
     /** Tenths of a mm, so every height is exact: a 65 slat is designed at 65.3 and a 90 at 90.3. */
     private const WIDTHS = [65 => 653, 90 => 903];
 
-    /** Xpress gaps and what the snap-in spacers fit them at: a 9 gap at 9.3 and a 20 gap at 21.1. */
-    private const XPRESS_GAPS = [0 => 0, 5 => 50, 9 => 93, 20 => 211];
-
-    private const QUICKSCREEN_GAPS = [12, 15, 30];
+    /** The sheet's Slat Spacing dropdown (Tables!W6:W12), in mm. */
+    private const GAPS = [0, 5, 9, 12, 15, 20, 30];
 
     /**
-     * Gaps 0, 5, 9 and 20 are GO's Xpress sheet, 12, 15 and 30 its Quickscreen sheet: the split the planner's panel
-     * height already follows.
+     * Every gap from the Quickscreen sheet (asked for 30 Nov 2026). Gaps 0, 5, 9 and 20 came from GO's Xpress sheet
+     * before, 2 to 75mm taller; the planner still reads a height saved off those lists as GO's Xpress screen.
      *
      * @return array<int, array<int, array<int, int>>> [slat size][gap][slats] => mm
      */
@@ -40,33 +39,9 @@ final class SlatHeightListService
     {
         $heights = [];
         foreach (self::WIDTHS as $size => $width) {
-            $byGap = [];
-            foreach (self::XPRESS_GAPS as $gap => $fitted) {
-                $byGap[$gap] = self::xpress($width, $fitted);
+            foreach (self::GAPS as $gap) {
+                $heights[$size][$gap] = self::quickscreen($width, $gap * 10);
             }
-            foreach (self::QUICKSCREEN_GAPS as $gap) {
-                $byGap[$gap] = self::quickscreen($width, $gap * 10);
-            }
-            ksort($byGap);
-            $heights[$size] = $byGap;
-        }
-
-        return $heights;
-    }
-
-    /**
-     * GO's Xpress sheet (BAYG!W56): ROUNDDOWN(2 x 3 end caps + N x (width + gap) - gap), from 3 slats up to the shorter
-     * of the 6000 side frame and the 5800 centre rail + 2 gaps + 2 caps.
-     *
-     * @return array<int, int> slats => height
-     */
-    private static function xpress(int $width, int $gap): array
-    {
-        $pitch = $width + $gap;
-        $tallest = min(60000, 58000 + 2 * $gap + 60);
-        $heights = [];
-        for ($slats = 3, $most = intdiv($tallest - 60 + $gap, $pitch); $slats <= $most; $slats++) {
-            $heights[$slats] = intdiv(60 + $slats * $pitch - $gap, 10);
         }
 
         return $heights;
