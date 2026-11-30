@@ -935,6 +935,98 @@ SlatFence = {
         this.savePostLengthPick();
     },
 
+    // Both Panel Options for the section on screen, from the planner's own calculation, while Even Size's rounded-up
+    // panels build the run past the allowance (NJ8STZ: 11 x 2,219 = 25,009 for 25,000). Null otherwise.
+    slatEvenOverPlan: function() {
+        var fd = typeof getSelectedFenceData === 'function' ? getSelectedFenceData() : null;
+        if (!fd || !this.isMainSlatSlug(fd.slug) || typeof calculate_fences !== 'function') {
+            return null;
+        }
+        var even = calculate_fences({ tab: fd.tab, item: fd.slug, panelOption: 'even' }) || {},
+            overMm = parseInt(even.selected_values?.even_over_mm, 10) || 0,
+            lengthMm = this.readSlatRawOverallMm(fd.tabInfo, fd.slug);
+        if (!(overMm > this.slatEvenOverAllowanceMm) || !Number.isFinite(lengthMm)) {
+            return null;
+        }
+        var full = calculate_fences({ tab: fd.tab, item: fd.slug, panelOption: 'full' }) || {},
+            postMm = parseInt(FENCE.get(fd.slug, 'post'), 10) || 50,
+            removedEnds = Math.round((parseInt(FENCE.minus_posts(fd.info || []), 10) || 0) / postMm),
+            gates = parseInt(even.gate?.count, 10) || 0;
+        var lay = function(calc) {
+            var groups = [calc.long_panel, calc.short_panel].filter(function(g) {
+                return g && parseInt(g.count, 10) > 0 && parseInt(g.length, 10) > 0;
+            }).map(function(g) {
+                return { count: parseInt(g.count, 10), width: parseInt(g.length, 10) };
+            });
+            var panels = groups.reduce(function(n, g) { return n + g.count; }, 0);
+            return {
+                groups: groups,
+                mm: groups.reduce(function(mm, g) { return mm + g.count * g.width; }, 0),
+                bays: panels + gates,
+                posts: Math.max(0, panels + gates + 1 - removedEnds)
+            };
+        };
+        var e = lay(even), f = lay(full);
+        if (!e.groups.length || !f.groups.length) {
+            return null;
+        }
+        // Full Size against the length from its difference with Even Size: the gate and the ends are the same in both.
+        return { lengthMm: lengthMm, gates: gates, even: e, evenOverMm: overMm, full: f, fullOverMm: f.mm - e.mm + (f.bays - e.bays) * postMm + overMm };
+    },
+
+    // Panel Options drawer: while Even Size builds this run past its length, each tile shows a tag over what its option lays,
+    // so the customer picks (asked for Nov 2026: one width on every Even panel, 1 or 2mm over unremarked). On open and after a pick.
+    syncEvenOverNote: function() {
+        var $field = $('#fc-control-modal .fc-form-field[name="panel_option"]');
+        $field.find('.fc-even-over').remove();
+        var plan = $field.length ? this.slatEvenOverPlan() : null;
+        if (!plan) {
+            return;
+        }
+        var mm = function(n) {
+            return HELPER.number_format(n) + 'mm';
+        };
+        // A panel narrower than Full Size's own is cut on site.
+        var stockMm = Math.max.apply(null, plan.full.groups.map(function(g) {
+            return g.width;
+        }));
+        var row = function(key, value, cls) {
+            return '<div class="fc-option-facts__row"><dt>' + key + '</dt><dd' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</dd></div>';
+        };
+        var show = function(slug, lay, overMm) {
+            var $status = $field.find('.fc-select[data-slug="' + slug + '"]').nextAll('p').eq(1),
+                panels = 0,
+                cut = 0;
+            if (!$status.length) {
+                return;
+            }
+            var lines = lay.groups.map(function(g) {
+                panels += g.count;
+                cut += g.width < stockMm ? g.count : 0;
+                return '<span>' + g.count + ' × ' + mm(g.width) + '</span>';
+            });
+            // One width is Even Size's point, and the second line keeps the rows level beside Full Size's two sizes.
+            if (lines.length === 1) {
+                lines.push('<span class="fc-option-facts__sub">all one width</span>');
+            }
+            $status.append(
+                '<span class="fc-option-tag ' + (overMm ? 'fc-option-tag--over' : 'fc-option-tag--exact') + ' fc-even-over">' +
+                '<span class="fc-option-tag__icon" aria-hidden="true"><i class="fa-solid ' + (overMm ? 'fa-exclamation' : 'fa-check') + '"></i></span>' +
+                '<span class="fc-option-tag__text">' + (overMm > 0 ? mm(overMm) + ' over' : overMm < 0 ? mm(-overMm) + ' short' : 'Exact length') + '</span></span>'
+            );
+            $status.after(
+                '<dl class="fc-option-facts fc-even-over">' +
+                row('Length', mm(plan.lengthMm + overMm), overMm ? 'fc-option-facts__over' : 'fc-option-facts__exact') +
+                row('Panels', lines.join('')) +
+                row('Posts', lay.posts) +
+                row('Cut', !cut ? 'None' : cut === panels && panels > 1 ? 'All ' + panels + ' panels' : cut + (cut === 1 ? ' panel' : ' panels')) +
+                '</dl>'
+            );
+        };
+        show('even', plan.even, plan.evenOverMm);
+        show('full', plan.full, plan.fullOverMm);
+    },
+
     // Post Options drawer: marks every Post Length tile for the section on screen, shows the post in effect as the pick
     // and sets the switch. `$clicked` is the tile or switch just used; the save follows, so the fields hold what is stored.
     syncPostLengthTiles: function($clicked) {
@@ -6631,8 +6723,7 @@ window.addEventListener('resize', function() {
             'getSlatPanelEndAllowanceMm', 'isSlatQuickscreenGapPitch', 'gapSlugToPitchMm', 'countSlatPanelRowsFromMaxHeightMm',
             'computeSlatPanelHeightMmFromMaxHeight', 'computeSlatBottomGapMm',
             'countEvenPanelsFromOverallSpan', 'getRemovedEndPostsMm', 'computeSlatTotalPostsMm',
-            'computeSlatPanelSpanMm', 'computeSlatEvenPanelWidthMm',
-            'computeSlatEvenPanelExactWidthMm', 'slatEvenWidthSpread', 'slatEvenWidthAt'
+            'computeSlatPanelSpanMm', 'computeSlatEvenPanelWidthMm', 'computeSlatEvenOverMm'
         ];
         var missing = required.filter(function (name) {
             return typeof SlatFence[name] !== 'function';

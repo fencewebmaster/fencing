@@ -86,6 +86,10 @@ class FenceCalculator {
         let custom_fence = readCustomFenceSegment(tab, rawItem);
         let custom_fence_tab = localStorage.getItem('custom_fence-' + tab);
         custom_fence_tab = custom_fence_tab ? JSON.parse(custom_fence_tab) : [];
+        // Panel Options' note asks what the other Panel Option would lay: the section's own pick stays as saved.
+        if (data?.panelOption) {
+            custom_fence = this._withPanelOption(custom_fence, data.panelOption);
+        }
 
         if (!i) return;
 
@@ -186,6 +190,7 @@ class FenceCalculator {
         let gate_width = 0;
         let extra_panel_count = 0;
         let leftover_span = 0;
+        let slat_even_over_mm = 0;
 
 
         // --- Raked panels: left/right are symmetric, resolved per side ---
@@ -246,7 +251,8 @@ class FenceCalculator {
             _short_panel_length,
             _offcut_panel_length,
             extra_panel_count,
-            leftover_span
+            leftover_span,
+            slat_even_over_mm
             } = this._calculatePanelLayout({
                 i,
             info,
@@ -472,7 +478,7 @@ class FenceCalculator {
                 // millimetre and the division rarely is. Printing the same rounded width on every
                 // panel pushes the run past the ordered length by up to half a millimetre a panel,
                 // so the diagram spreads the difference instead. Zero when there is nothing to
-                // spread (full-size panels, infill, a slat run inside its allowance) - deliberately not isNaNtoZero(), which
+                // spread (full-size panels, infill, slat) - deliberately not isNaNtoZero(), which
                 // would round away the very fraction this carries.
                 'length_exact': Number.isFinite(long_panel_length_exact) && long_panel_length_exact > 0
                     ? long_panel_length_exact
@@ -526,6 +532,8 @@ class FenceCalculator {
                 // panels covers 2,400. The panels are right as laid; the planner lowers Overall
                 // Length by this instead (fcApplyNoPostFitLength). 0 for every other case.
                 'no_post_shortfall': no_post_shortfall,
+                // Main Slat Even only: mm the rounded-up panels build the run past its length. 0 for everything else.
+                'even_over_mm': HELPER.isNaNtoZero(slat_even_over_mm),
                 ...(style.isSlatLike ? { fence_height_key: fence_height } : {}),
             }
         };
@@ -646,6 +654,29 @@ class FenceCalculator {
 
         C3 = SlatFence.applyCalcOverallOffset(i, C3, custom_fence, custom_fence_tab);
         return { C3, panel_count };
+    }
+
+    // A copy of the section's settings with another Panel Option picked; nothing is written back.
+    _withPanelOption(custom_fence, slug) {
+        const pick = { key: 'panel_option', val: slug, tag: 'div', type: 'image_option' };
+        let found = false;
+        const rows = (custom_fence || []).map((row) => {
+            if (!row || row.control_key !== 'panel_options') {
+                return row;
+            }
+            found = true;
+            const settings = (Array.isArray(row.settings) ? row.settings : []).map((item) =>
+                item && item.key === 'panel_option' ? Object.assign({}, item, { val: slug }) : item
+            );
+            if (!settings.some((item) => item && item.key === 'panel_option')) {
+                settings.unshift(pick);
+            }
+            return Object.assign({}, row, { settings: settings });
+        });
+        if (!found) {
+            rows.push({ control_key: 'panel_options', settings: [pick] });
+        }
+        return rows;
     }
 
     /**
@@ -1197,9 +1228,8 @@ class FenceCalculator {
             even_panel_count = isNaN(C17) ? 0 : C17;
             even_panel_length = isNaN(E17) ? 0 : E17;
 
-            // Main Slat's width before rounding, set only where its round-up builds the run past the allowance.
-            let slat_even_exact = 0;
-            let slat_even_rounded = 0;
+            // How far main Slat's rounded-up Even panels build the run past its length (Panel Options' note).
+            let slat_even_over_mm = 0;
 
             // Slat Fence (main style): ceil((overall − totalPosts) / N) — includes no-post end adjustments.
             if (
@@ -1240,8 +1270,7 @@ class FenceCalculator {
                         post_panel,
                         slatRemovedPosts
                     );
-                    slat_even_rounded = even_panel_length;
-                    slat_even_exact = SlatFence.computeSlatEvenPanelExactWidthMm(
+                    slat_even_over_mm = SlatFence.computeSlatEvenOverMm(
                         slatSpan,
                         even_panel_count,
                         post_panel,
@@ -1284,11 +1313,6 @@ class FenceCalculator {
                 // cases hand back the rounded width so the spread below is a no-op.
                 long_panel_length_exact =
                     even_panel_length === E17 && extra_panel_count === 0 ? E17_exact : long_panel_length;
-                // Main Slat rounds every panel up, so a long run was built over its length (90,000 came out 34mm
-                // long): past the allowance its unrounded width goes back and the diagram spreads it like the rest.
-                if (slat_even_exact > 0 && even_panel_length === slat_even_rounded && extra_panel_count === 0) {
-                    long_panel_length_exact = slat_even_exact;
-                }
             } else {
                 long_panel_count = full_panel_count + extra_panel_count;
                 long_panel_length = Math.round(full_panel_length);
@@ -1345,6 +1369,7 @@ class FenceCalculator {
             _short_panel_length,
             _offcut_panel_length,
             extra_panel_count,
+            slat_even_over_mm,
             // D19 is the span left over after the last full panel. Once it drops to a post width
             // or less there is no room for another bay, E19 goes to zero and the remainder is
             // dropped — _repairFullPanelPlan needs it to put those millimetres back.

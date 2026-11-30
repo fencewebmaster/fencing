@@ -1387,6 +1387,15 @@ _doc.on('change input', '#fc-control-modal [name="gate_max_fence_height"]', func
     }
 });
 
+// Panel Options' Even Size note follows a pick in the drawer (Width Dimension From moves its figures), once fcSelectPost has saved it.
+_doc.on('click', '#fc-control-modal .fc-select-post', function() {
+    setTimeout(function() {
+        if (typeof SlatFence !== 'undefined') {
+            SlatFence.syncEvenOverNote();
+        }
+    }, 0);
+});
+
 // A move takes the gate to an end of the run or off it: Top's note names the end post only while there is one.
 _doc.on('click', '#fc-control-modal .select-gate_only, #fc-control-modal .fc-move-post', function() {
     setTimeout(function() {
@@ -2666,6 +2675,11 @@ function fencingBtnModal(event) {
     // Slat's Post Length tiles are marked for this section once its saved pick is back in the drawer.
     if (key === 'post_options' && typeof SlatFence !== 'undefined') {
         SlatFence.syncPostLengthTiles();
+    }
+
+    // Slat's Panel Options say how far Even Size builds this run past its length, beside what Full Size lays.
+    if (key === 'panel_options' && typeof SlatFence !== 'undefined') {
+        SlatFence.syncEvenOverNote();
     }
 
     if (

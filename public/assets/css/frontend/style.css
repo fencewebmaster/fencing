@@ -7075,6 +7075,9 @@ thead.fc-border th:last-child {
     --fc-drawer-option-picked-bg: var(--fc-a-orange-3);
     --fc-drawer-option-radio-line: var(--fc-silver-chalice);
     --fc-drawer-option-lift: 0 6px 16px var(--fc-a-black-8), 0 1px 3px var(--fc-a-black-6);
+    /* Panel Options' over / exact tags keep these on every theme: one maps fiery orange to its own shade (Yardu's is green). */
+    --fc-drawer-option-over: #cb6520;
+    --fc-drawer-option-exact: var(--fc-texas-green);
 }
 
 /* Tints that follow a theme's own accent where color-mix is supported; the fixed-orange tokens above are the fallback. */
@@ -7287,8 +7290,10 @@ thead.fc-border th:last-child {
     color: var(--fc-drawer-option-accent);
 }
 
-/* Recommended: a filled thumbs-up beside an outlined label (Option C, chosen Nov 2026). */
-#fc-control-modal .fc-option-tag--on {
+/* Recommended: a filled thumbs-up beside an outlined label (Option C, chosen Nov 2026). Panel Options' over / exact tags too. */
+#fc-control-modal .fc-option-tag--on,
+#fc-control-modal .fc-option-tag--over,
+#fc-control-modal .fc-option-tag--exact {
     display: flex;
     align-items: stretch;
     padding: 0;
@@ -7342,6 +7347,91 @@ thead.fc-border th:last-child {
 /* A longer whole post's spare length belongs to its caption, in the accent Recommended has (asked for Nov 2026). */
 #fc-control-modal .fc-option-note--extra {
     color: var(--fc-drawer-option-accent);
+}
+
+/* Panel Options while Even Size runs long (SlatFence.syncEvenOverNote): a tag under each caption, in its length's colour. */
+#fc-control-modal .fc-option-tag--over,
+#fc-control-modal .fc-option-tag--exact {
+    margin-top: 6px;
+}
+
+#fc-control-modal .fc-option-tag--over {
+    border-color: var(--fc-drawer-option-over);
+    color: var(--fc-drawer-option-over);
+}
+
+#fc-control-modal .fc-option-tag--exact {
+    border-color: var(--fc-drawer-option-exact);
+    color: var(--fc-drawer-option-exact);
+}
+
+#fc-control-modal .fc-option-tag--over .fc-option-tag__icon {
+    background-color: var(--fc-drawer-option-over);
+}
+
+#fc-control-modal .fc-option-tag--exact .fc-option-tag__icon {
+    background-color: var(--fc-drawer-option-exact);
+}
+
+/* Then what the option lays, in ruled rows, so the two tiles compare line by line (asked for Nov 2026). */
+#fc-control-modal .fc-option-facts {
+    margin: 10px 0 2px;
+    text-align: left;
+}
+
+#fc-control-modal .fc-option-facts__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 2px;
+    border-top: 1px solid var(--fc-gainsboro);
+}
+
+#fc-control-modal .fc-option-facts dt {
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--fc-dove-gray);
+}
+
+#fc-control-modal .fc-option-facts dd {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--fc-dark-charcoal);
+    text-align: right;
+}
+
+#fc-control-modal .fc-option-facts dd > span {
+    display: block;
+}
+
+#fc-control-modal .fc-option-facts .fc-option-facts__sub {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fc-dove-gray);
+}
+
+#fc-control-modal .fc-option-facts .fc-option-facts__over {
+    color: var(--fc-drawer-option-over);
+}
+
+#fc-control-modal .fc-option-facts .fc-option-facts__exact {
+    color: var(--fc-drawer-option-exact);
+}
+
+/* Under 360px a tile is 119px wide: each figure goes under its label, where "11 × 2,219mm" beside one would wrap. */
+@media (max-width: 359.98px) {
+    #fc-control-modal .fc-option-facts__row {
+        display: block;
+    }
+
+    #fc-control-modal .fc-option-facts dd {
+        text-align: left;
+    }
 }
 
 /* Post Length: tags and the spare length stay under the caption, the cut line goes to the foot, so a row's lines up. */
@@ -12933,6 +13023,11 @@ body.fc-restoring-selection .fencing-tab-name {
 
 #update_cart-list .table-cart .fw-boldx {
     justify-content: flex-start;
+}
+
+/* Row hover leaves the product picture's cell white (asked for Nov 2026); the rest of the row still tints. */
+#update_cart-list .table-cart tbody tr:hover > td.fc-cart-product-image-cell {
+    --bs-table-bg-state: transparent;
 }
 
 /* Right edge only - flush right would leave the buttons touching the Stock & Delivery panel. */

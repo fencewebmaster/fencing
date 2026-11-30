@@ -1046,41 +1046,18 @@ SlatFenceCalc = {
         return Math.ceil(avail / n);
     },
 
-    // The owner's allowance (Oct 2026): rounded-up panels may build a run this many mm past its Overall Length.
+    // The owner's allowance (Oct 2026): a main Slat Even run may be built this many mm past its Overall Length unremarked.
     slatEvenOverAllowanceMm: 2,
 
-    // The Even width before rounding, for a run the round-up builds past the allowance, else 0: the renderers
-    // then spread whole millimetres over its panels (90,000 was 37 x 2,382, 34mm over).
-    computeSlatEvenPanelExactWidthMm: function(overallMm, panelCount, postWidthMm, removedPostsMm) {
+    // How far N rounded-up Even panels build the run past its length. Even Size keeps one width on every panel
+    // (owner, Nov 2026: two widths were rejected), so past the allowance Panel Options says so instead.
+    computeSlatEvenOverMm: function(overallMm, panelCount, postWidthMm, removedPostsMm) {
         var n = parseInt(panelCount, 10);
         var width = this.computeSlatEvenPanelWidthMm(overallMm, n, postWidthMm, removedPostsMm);
         if (!(width > 0)) {
             return 0;
         }
-        var avail = this.computeSlatPanelSpanMm(parseInt(overallMm, 10), n, postWidthMm, removedPostsMm);
-        return width * n - avail > this.slatEvenOverAllowanceMm ? avail / n : 0;
-    },
-
-    // How a spread run divides: `base` mm on every panel and 1mm more on `extra` of the `count`. Null when the
-    // engine handed back no unrounded width, or it divides evenly.
-    slatEvenWidthSpread: function(calc, panelCount) {
-        var n = parseInt(panelCount, 10);
-        var exact = Number(calc?.long_panel?.length_exact);
-        if (!(n > 0) || !(exact > 0) || !(Math.abs(exact - calc.long_panel.length) < 1)) {
-            return null;
-        }
-        var total = Math.round(n * exact);
-        var base = Math.floor(total / n);
-        var extra = total - base * n;
-        return base > 0 && extra > 0 ? { base: base, extra: extra, count: n } : null;
-    },
-
-    // Width of panel `idx` in a spread run: the extra millimetres sit where load_fencing_items() puts them.
-    slatEvenWidthAt: function(spread, idx) {
-        return spread.base + (
-            Math.floor(((idx + 1) * spread.extra) / spread.count) -
-            Math.floor((idx * spread.extra) / spread.count)
-        );
+        return Math.max(0, width * n - this.computeSlatPanelSpanMm(parseInt(overallMm, 10), n, postWidthMm, removedPostsMm));
     },
 };
 
