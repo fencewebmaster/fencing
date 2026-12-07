@@ -1115,19 +1115,25 @@ final class WooCommerceProductExportService
             );
         }
 
+        // Kept in Download -> Backups; the `.backup` beside the file below only lives for the swap.
+        $copy = SystemProductMaintenanceService::backup($source, 'download');
+
         $backup = $final . '.backup';
         @unlink($backup);
         $hadFinal = is_file($final);
         if ($hadFinal && !@rename($final, $backup)) {
+            SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
             return self::error('Unable to prepare the existing products CSV for replacement.');
         }
         if (!@rename($working, $final)) {
             if ($hadFinal && is_file($backup)) {
                 @rename($backup, $final);
             }
+            SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
             return self::error('Unable to replace the products CSV file.');
         }
         @unlink($backup);
+        SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
         SystemProductModel::invalidateCache($source);
         WcProductSkuIndex::invalidate($source);
 

@@ -10,6 +10,7 @@ namespace Fc\Admin\Controllers\Api;
 use Fc\Admin\Helpers\UrlHelper;
 use Fc\Admin\Models\FenceStyleModel;
 use Fc\Admin\Presenters\FenceStylePresenter;
+use Fc\Admin\Services\BackupService;
 use Fc\Admin\Services\FenceAccessoryService;
 use Fc\Admin\Services\FenceFileService;
 use Fc\Admin\Services\FenceStyleMaintenanceService;
@@ -50,6 +51,21 @@ final class FenceStylesController extends BaseApiController
 
         if ($action === 'bulk-import' && $method === 'POST') {
             $this->bulkImportStyles();
+            return;
+        }
+
+        if ($action === 'backups' && $method === 'GET') {
+            echo json_encode(FenceStylePresenter::backupsPayload(), JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        if ($action === 'download-backup' && $method === 'GET') {
+            $this->downloadBackup();
+            return;
+        }
+
+        if (in_array($action, ['create-backup', 'restore-backup', 'delete-backup'], true) && $method === 'POST') {
+            $this->changeBackups($action);
             return;
         }
 
@@ -147,6 +163,7 @@ final class FenceStylesController extends BaseApiController
         $styles = [];
         foreach ($slugs as $slug) {
             if (isset($catalog['fences'][$slug]) && is_array($catalog['fences'][$slug])) {
+                // Every backup carries this shape too (FenceStyleMaintenanceService::exportEntries()): edit in pairs.
                 $styles[] = [
                     'slug' => $slug,
                     'title' => (string) ($catalog['fences'][$slug]['title'] ?? $slug),
@@ -212,7 +229,7 @@ final class FenceStylesController extends BaseApiController
             $config = $catalog['fences'][$slug];
             $config['live'] = $live;
 
-            $result = FenceStyleMaintenanceService::save($filePath, $slug, $config);
+            $result = FenceStyleMaintenanceService::save($filePath, $slug, $config, 'status');
             if (!empty($result['ok'])) {
                 $updated++;
             } else {
@@ -278,7 +295,7 @@ final class FenceStylesController extends BaseApiController
             $filePath = $catalog['fileSlugMap'][$slug] ?? '';
 
             if ($filePath !== '') {
-                $result = FenceStyleMaintenanceService::save($filePath, $slug, $config);
+                $result = FenceStyleMaintenanceService::save($filePath, $slug, $config, 'import');
                 if (!empty($result['ok'])) {
                     $updated++;
                 } else {
@@ -321,5 +338,55 @@ final class FenceStylesController extends BaseApiController
                 . ($detail !== [] ? (' (' . implode(', ', $detail) . ')') : '')
                 . ($failed !== [] ? ('. ' . count($failed) . ' failed (invalid config).') : '.'),
         ], JSON_UNESCAPED_UNICODE);
+    }
+
+    /** Fence Styles -> Actions -> Backups: Back up now, Restore and Delete. Each answers with the folder's list. */
+    private function changeBackups(string $action): void
+    {
+        $payload = $this->request->jsonBody();
+        if (!is_array($payload)) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => 'Invalid JSON body.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        if (!self::csrfOk($payload)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Invalid security token. Refresh and try again.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        // Restore and Delete take the copy's name, never a path.
+        $file = $payload['file'] ?? '';
+        $file = is_string($file) ? $file : '';
+        $result = match ($action) {
+            'create-backup' => FenceStyleMaintenanceService::backup(BackupService::REASON_MANUAL),
+            'delete-backup' => FenceStyleMaintenanceService::deleteBackup($file),
+            default => FenceStyleMaintenanceService::restoreBackup($file),
+        };
+        if (!$result['ok']) {
+            http_response_code((int) ($result['status'] ?? 500));
+        }
+        unset($result['status']);
+        echo json_encode($result + FenceStylePresenter::backupsPayload(), JSON_UNESCAPED_UNICODE);
+    }
+
+    /** One copy, under its own name. Takes the copy's name, never a path. */
+    private function downloadBackup(): void
+    {
+        $name = (string) $this->request->query('file', '');
+        $path = BackupService::path(FenceStyleMaintenanceService::BACKUP_BUCKET, $name);
+        if ($path === '') {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'Backup not found or not readable.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        // Sent as text to save, never as a page: the copy holds PHP source.
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Length: ' . (int) @filesize($path));
+        readfile($path);
     }
 }

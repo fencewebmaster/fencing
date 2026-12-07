@@ -10,13 +10,17 @@ namespace Fc\Admin\Controllers\Api;
 use Fc\Admin\Models\StoreProductModel;
 use Fc\Admin\Models\SystemProductModel;
 use Fc\Admin\Presenters\StoreProductPresenter;
+use Fc\Admin\Presenters\SystemProductPresenter;
 use Fc\Admin\Services\AdminSiteRegistry;
 use Fc\Admin\Services\AuthService;
+use Fc\Admin\Services\BackupService;
 use Fc\Admin\Services\MissingSkuDeepScan;
 use Fc\Admin\Services\MissingSkuScanService;
+use Fc\Admin\Services\ProductLookupQueryService;
 use Fc\Admin\Services\ProductLookupService;
 use Fc\Admin\Services\ProductSyncService;
 use Fc\Admin\Services\StoreProductMaintenanceService;
+use Fc\Admin\Services\SystemProductMaintenanceService;
 use Fc\Admin\Services\WcProductSkuIndex;
 use Fc\Admin\Services\WooCommerceProductExportService;
 
@@ -96,6 +100,12 @@ final class ProductsController extends BaseApiController
                 || $action === 'clear-missing-skus'
                 || $action === 'preview-descriptions'
                 || $action === 'apply-descriptions'
+                || $action === 'create-store-products-backup'
+                || $action === 'restore-store-products-backup'
+                || $action === 'delete-store-products-backup'
+                || $action === 'create-system-products-backup'
+                || $action === 'restore-system-products-backup'
+                || $action === 'delete-system-products-backup'
             ) {
                 if (
                     !self::csrfOk($payload)
@@ -145,6 +155,58 @@ final class ProductsController extends BaseApiController
                     http_response_code(500);
                 }
                 echo json_encode($result, JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            // Back up now: the answer carries the fresh list, so the dialog redraws from one reply.
+            if ($action === 'create-store-products-backup') {
+                $result = StoreProductMaintenanceService::backup(BackupService::REASON_MANUAL);
+                if (!$result['ok']) {
+                    http_response_code(500);
+                }
+                echo json_encode($result + StoreProductPresenter::backupsPayload(), JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            // Restore and Delete take the copy's name, never a path. The list comes back with it either way.
+            if ($action === 'restore-store-products-backup' || $action === 'delete-store-products-backup') {
+                $file = $payload['file'] ?? '';
+                $file = is_string($file) ? $file : '';
+                $result = $action === 'delete-store-products-backup'
+                    ? StoreProductMaintenanceService::deleteBackup($file)
+                    : StoreProductMaintenanceService::restoreBackup($file);
+                if (!$result['ok']) {
+                    http_response_code((int) ($result['status'] ?? 500));
+                }
+                unset($result['status']);
+                echo json_encode($result + StoreProductPresenter::backupsPayload(), JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            // The same three for the Store Products page, where `source` says which catalogue: GO or JG.
+            if ($action === 'create-system-products-backup'
+                || $action === 'restore-system-products-backup'
+                || $action === 'delete-system-products-backup'
+            ) {
+                $source = $payload['source'] ?? '';
+                $source = SystemProductMaintenanceService::source(is_string($source) ? $source : '');
+                if ($source === '') {
+                    http_response_code(400);
+                    echo json_encode(['ok' => false, 'error' => 'Invalid source. Use GO or JG.'], JSON_UNESCAPED_UNICODE);
+                    return;
+                }
+                $file = $payload['file'] ?? '';
+                $file = is_string($file) ? $file : '';
+                $result = match ($action) {
+                    'create-system-products-backup' => SystemProductMaintenanceService::backup($source, BackupService::REASON_MANUAL),
+                    'delete-system-products-backup' => SystemProductMaintenanceService::deleteBackup($source, $file),
+                    default => SystemProductMaintenanceService::restoreBackup($source, $file),
+                };
+                if (!$result['ok']) {
+                    http_response_code((int) ($result['status'] ?? 500));
+                }
+                unset($result['status']);
+                echo json_encode($result + SystemProductPresenter::backupsPayload($source), JSON_UNESCAPED_UNICODE);
                 return;
             }
 
@@ -271,12 +333,31 @@ final class ProductsController extends BaseApiController
             case 'download-store-products-csv':
                 self::downloadStoreProductsCsv();
                 break;
+            case 'store-products-backups':
+                echo json_encode(StoreProductPresenter::backupsPayload(), JSON_UNESCAPED_UNICODE);
+                break;
+            case 'download-store-products-backup':
+                self::downloadStoreProductsBackup((string) $this->request->query('file', ''));
+                break;
+            case 'system-products-backups':
+                $source = SystemProductMaintenanceService::source((string) $this->request->query('source', ''));
+                if ($source === '') {
+                    http_response_code(400);
+                    echo json_encode(['ok' => false, 'error' => 'Invalid source. Use GO or JG.'], JSON_UNESCAPED_UNICODE);
+                    break;
+                }
+                echo json_encode(SystemProductPresenter::backupsPayload($source), JSON_UNESCAPED_UNICODE);
+                break;
+            case 'download-system-products-backup':
+                self::downloadSystemProductsBackup((string) $this->request->query('file', ''));
+                break;
             case 'download-product-skus-csv':
                 self::downloadProductSkusCsv($this->request->allQuery());
                 break;
             case 'wc-sku-index':
+                // productBase + a catalogue slug is the store page the SKU quick view's "View product" opens.
                 echo json_encode(
-                    WcProductSkuIndex::indexPayload(),
+                    WcProductSkuIndex::indexPayload() + ['productBase' => ProductLookupQueryService::siteUrl()],
                     JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
                 );
                 break;
@@ -343,6 +424,20 @@ final class ProductsController extends BaseApiController
     {
         $downloadFilename = AdminSiteRegistry::currentSiteFilenameSlug() . '-system-products.csv';
         self::streamCsvAttachment(StoreProductModel::csvPath(), $downloadFilename, 'products.csv');
+    }
+
+    /** One copy from System Products -> Actions -> Backups. Takes the copy's name, never a path. */
+    private static function downloadStoreProductsBackup(string $name): void
+    {
+        $path = BackupService::path(StoreProductMaintenanceService::BACKUP_BUCKET, $name);
+        self::streamCsvAttachment($path, StoreProductPresenter::backupDownloadName($name), 'Backup');
+    }
+
+    /** One copy from Store Products -> Download -> Backups, under its own name. Takes the copy's name, never a path. */
+    private static function downloadSystemProductsBackup(string $name): void
+    {
+        $path = BackupService::path(SystemProductMaintenanceService::BACKUP_BUCKET, $name);
+        self::streamCsvAttachment($path, $name, 'Backup');
     }
 
     /**
@@ -527,6 +622,9 @@ final class ProductsController extends BaseApiController
             }
             @unlink($tmp);
         }
+
+        // An import replaces every row, so the file it replaces goes to the backups folder first.
+        StoreProductMaintenanceService::backup('import');
 
         $backup = $final . '.backup';
         @unlink($backup);
@@ -801,11 +899,15 @@ final class ProductsController extends BaseApiController
             @unlink($tmp);
         }
 
+        // Kept in Download -> Backups; the `.backup` beside the file below only lives for the swap.
+        $copy = SystemProductMaintenanceService::backup($source, 'import');
+
         $backup = $final . '.backup';
         @unlink($backup);
         $hadFinal = is_file($final);
         if ($hadFinal && !@rename($final, $backup)) {
             @unlink($tmpDest);
+            SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
             http_response_code(500);
             echo json_encode([
                 'ok' => false,
@@ -818,6 +920,7 @@ final class ProductsController extends BaseApiController
                 @rename($backup, $final);
             }
             @unlink($tmpDest);
+            SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
             http_response_code(500);
             echo json_encode([
                 'ok' => false,
@@ -826,6 +929,7 @@ final class ProductsController extends BaseApiController
             return;
         }
         @unlink($backup);
+        SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
 
         SystemProductModel::invalidateCache($source);
         WcProductSkuIndex::invalidate($source);

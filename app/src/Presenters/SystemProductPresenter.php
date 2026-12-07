@@ -9,8 +9,10 @@ use Fc\Admin\Helpers\ViewHelper;
 use Fc\Admin\Models\SystemProductModel;
 use Fc\Admin\Services\AdminSiteRegistry;
 use Fc\Admin\Services\AuthService;
+use Fc\Admin\Services\BackupService;
 use Fc\Admin\Services\PermissionService;
 use Fc\Admin\Services\SiteRegistryService;
+use Fc\Admin\Services\SystemProductMaintenanceService;
 
 /**
  * Serves the Store Products admin page (route products/store-products, data
@@ -21,6 +23,32 @@ use Fc\Admin\Services\SiteRegistryService;
  */
 final class SystemProductPresenter
 {
+    /** What the reason in a backup's file name reads as in the Backups dialog; a manual copy shows none. */
+    private const BACKUP_REASON_LABELS = [
+        'manual'   => '',
+        'import'   => 'Before Import CSV',
+        'download' => 'Before Update Products',
+    ];
+
+    /**
+     * Store Products -> Download -> Backups: every copy of one catalogue (GO or JG) in the backups
+     * folder, newest first, in the shape BackupPresenter::payload() describes.
+     *
+     * @return array{ok:bool,folder:string,writable:bool,files:list<array<string,mixed>>}
+     */
+    public static function backupsPayload(string $source): array
+    {
+        $live = SystemProductModel::csvPath($source);
+
+        return BackupPresenter::payload(
+            SystemProductMaintenanceService::BACKUP_BUCKET,
+            self::BACKUP_REASON_LABELS,
+            static fn (string $copy): bool => BackupService::sameBytes($copy, $live),
+            static fn (string $name): string => $name,
+            basename($live)
+        );
+    }
+
     /**
      * @param list<string> $columns
      * @return list<string>

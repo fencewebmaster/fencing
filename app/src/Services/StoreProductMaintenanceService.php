@@ -15,6 +15,12 @@ final class StoreProductMaintenanceService
     /** Rows the Add / Update Rows preview carries per response; the counts stay exact. */
     public const MERGE_ITEMS_SHOWN = 300;
 
+    /** Backups of products.csv sit in writable/backups/system-products: the page's name, not the file's. */
+    public const BACKUP_BUCKET = 'system-products';
+
+    /** Row saves close together share one backup, or filling 100 rows would leave 100 copies. */
+    private const BACKUP_BURST_REASONS = ['edit', 'reorder'];
+
     /**
      * @param list<int> $order Permutation of row indices (each 0..n-1 exactly once).
      * @return array{ok:bool,total?:int,error?:string}
@@ -82,7 +88,7 @@ final class StoreProductMaintenanceService
             $ordered[] = $row;
         }
 
-        return self::writeCsv($columns, $ordered);
+        return self::writeCsv($columns, $ordered, 'reorder');
     }
 
     /**
@@ -128,7 +134,7 @@ final class StoreProductMaintenanceService
             $rows[] = $line;
         }
 
-        $written = self::writeCsv($columns, $rows);
+        $written = self::writeCsv($columns, $rows, 'edit');
         if (!$written['ok']) {
             return $written;
         }
@@ -196,7 +202,7 @@ final class StoreProductMaintenanceService
             $rows[] = $line;
         }
 
-        $written = self::writeCsv($columns, $rows);
+        $written = self::writeCsv($columns, $rows, 'update');
         if (!$written['ok']) {
             return $written;
         }
@@ -492,7 +498,7 @@ final class StoreProductMaintenanceService
                 $rows[] = $entry['line'];
             }
         }
-        $written = self::writeCsv($columns, $rows);
+        $written = self::writeCsv($columns, $rows, 'merge');
         if (!$written['ok']) {
             return $written + ['serverError' => true];
         }
@@ -532,6 +538,80 @@ final class StoreProductMaintenanceService
         return is_string($trimmed) ? $trimmed : trim($value);
     }
 
+    /**
+     * Copies products.csv into the backups folder; every writer calls it before replacing the file.
+     * $reason names the change: import, merge, update, edit, reorder, or BackupService::REASON_MANUAL.
+     *
+     * @return array{ok:bool,created:bool,file:string,error?:string}
+     */
+    public static function backup(string $reason): array
+    {
+        $result = BackupService::snapshot(
+            self::BACKUP_BUCKET,
+            StoreProductModel::csvPath(),
+            $reason,
+            self::BACKUP_BURST_REASONS
+        );
+        if (!$result['ok']) {
+            // A save never fails for want of a backup; the miss is logged and the Backups dialog shows it.
+            error_log('FC products.csv backup failed: ' . ($result['error'] ?? 'unknown error'));
+        }
+
+        return $result;
+    }
+
+    /**
+     * Puts one backup back as products.csv. No copy of the file it replaces is saved (asked for
+     * Dec 2026: the "Before a restore" copy each one left in the list was confusing); the dialog says so.
+     *
+     * @return array{ok:bool,restored:bool,file:string,error?:string,status?:int}
+     */
+    public static function restoreBackup(string $name): array
+    {
+        $fail = static fn (string $error, int $status): array => [
+            'ok' => false,
+            'restored' => false,
+            'file' => '',
+            'error' => $error,
+            'status' => $status,
+        ];
+
+        $source = BackupService::path(self::BACKUP_BUCKET, $name);
+        if ($source === '' || BackupService::sourceName($name) !== basename(StoreProductModel::csvPath())) {
+            return $fail('That backup is no longer in the folder.', 404);
+        }
+
+        // A file dropped into the folder under a backup's name must not become the catalogue.
+        $handle = @fopen($source, 'rb');
+        $header = $handle === false ? false : fgetcsv($handle, null, ',', '"', '');
+        if ($handle !== false) {
+            fclose($handle);
+        }
+        $columns = is_array($header)
+            ? array_map(static fn ($column): string => self::trimCell((string) $column), $header)
+            : [];
+        if (!in_array('SLUG', $columns, true)) {
+            return $fail('That copy has no SLUG column, so it is not a products.csv. Nothing was changed.', 400);
+        }
+
+        $result = BackupService::restoreTo(self::BACKUP_BUCKET, $name, StoreProductModel::csvPath(), 'products.csv');
+        if ($result['restored']) {
+            self::invalidateCache();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Removes one backup from the folder for good. Takes the copy's name, never a path.
+     *
+     * @return array{ok:bool,deleted:bool,file:string,error?:string,status?:int}
+     */
+    public static function deleteBackup(string $name): array
+    {
+        return BackupService::remove(self::BACKUP_BUCKET, $name);
+    }
+
     public static function invalidateCache(): void
     {
         $cacheDir = CacheStorageService::cacheDir('products');
@@ -556,9 +636,10 @@ final class StoreProductMaintenanceService
     /**
      * @param list<string> $columns
      * @param list<array<string,string>> $rows
+     * @param string $reason What is changing the file, for the backup taken first (see backup()).
      * @return array{ok:bool,total?:int,error?:string}
      */
-    private static function writeCsv(array $columns, array $rows): array
+    private static function writeCsv(array $columns, array $rows, string $reason): array
     {
         $path = StoreProductModel::csvPath();
         $dir = dirname($path);
@@ -598,6 +679,8 @@ final class StoreProductMaintenanceService
         }
 
         fclose($handle);
+
+        self::backup($reason);
 
         if (!rename($tmp, $path)) {
             @unlink($tmp);

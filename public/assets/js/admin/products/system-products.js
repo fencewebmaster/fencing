@@ -1082,6 +1082,35 @@
             });
         }
 
+        // Backups: the copies of this tab's catalogue in writable/backups/store-products; a restore reloads the page.
+        var backupsTrigger = dropdown ? dropdown.querySelector('[data-fc-backups-open]') : null;
+        if (backupsTrigger) {
+            backupsTrigger.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeDownloadMenu();
+                var catalogue = 'wc-products-' + source + '.csv';
+                global.FcAdminBackups.open({
+                    csrf: csrf,
+                    module: 'products',
+                    actions: {
+                        list: 'system-products-backups',
+                        create: 'create-system-products-backup',
+                        restore: 'restore-system-products-backup',
+                        delete: 'delete-system-products-backup',
+                        download: 'download-system-products-backup'
+                    },
+                    params: { source: source },
+                    nothingNew: 'Nothing new to save: ' + catalogue + ' still matches the newest copy.',
+                    nothingYet: 'There is no ' + catalogue + ' to back up yet.',
+                    restored: function (message) {
+                        setFlash(message, 'success');
+                        window.location.reload();
+                    }
+                });
+            });
+        }
+
         function endpoint(action, query) {
             var suffix = 'action=' + encodeURIComponent(action);
             if (query) {

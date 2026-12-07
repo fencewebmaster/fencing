@@ -5978,7 +5978,8 @@ function updateStep2MeasurementCopy(target) {
         return;
     }
     const slug = (typeof target === 'string') ? target : target?.slug;
-    if (!slug || !SlatFence.isSlatLike(slug)) {
+    // Every style, not Slat alone: Slat Infill's "Opening Width" wording stayed on the next style shown.
+    if (!slug) {
         return;
     }
     SlatFence.applyStep2MeasurementCopy(slug);

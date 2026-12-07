@@ -1974,6 +1974,93 @@ html[data-fc-admin-theme='dark'] .fc-merge-rows__notes {
     color: #fcd34d;
 }
 
+/* ===== Backups dialog: shares the Update Products chrome above ===== */
+/* The dialog has no intro: the list starts at the body's own padding, a status line sits above it. */
+.fc-backups .fc-desc-update__changes {
+    margin-top: 0;
+}
+
+.fc-backups__status {
+    margin: 0 0 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--fc-admin-text-heading, #1d2327);
+    overflow-wrap: anywhere;
+}
+
+.fc-backups__status[hidden] {
+    display: none;
+}
+
+/* The list is the dialog's whole point, so it gets more room than the change lists it borrows from. */
+.fc-backups__list {
+    max-height: min(26rem, 50vh);
+}
+
+.fc-backups__list--busy {
+    pointer-events: none;
+    opacity: 0.6;
+}
+
+.fc-backups__item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+/* A file name has no break opportunity; it must wrap rather than push the gear out of the frame. */
+.fc-backups__text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.fc-backups__when,
+.fc-backups__file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+
+.fc-backups__when {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--fc-admin-text-heading, #1d2327);
+}
+
+.fc-backups__file {
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    color: var(--fc-admin-text-muted, #64748b);
+}
+
+.fc-backups__file code {
+    font-size: inherit;
+    color: inherit;
+    background: transparent;
+    overflow-wrap: anywhere;
+}
+
+/* Each copy's gear; its menu is placed against the viewport by the page script. */
+.fc-backups__menu {
+    flex: 0 0 auto;
+}
+
+.btn.fc-backups__gear {
+    --bs-btn-padding-x: 0;
+    width: 2rem;
+}
+
+/* Three short items: the panel is as wide as its longest, not the rich menu's 21rem. */
+.fc-backups .fc-admin-menu__panel {
+    width: max-content;
+    min-width: 11rem;
+}
+
+.fc-backups__menu-link {
+    text-decoration: none;
+}
+
 /* ===== Edit modal: description as rendered copy ===== */
 /* The description is written in WooCommerce and pulled in by Update Description, so the modal
    reads it rather than offering a field that would only ever be overwritten on the next run. */

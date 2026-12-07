@@ -134,6 +134,16 @@ $paginationLinks = $page['pagination_links'];
                                 </span>
                             </button>
                         </div>
+                        <div class="fc-admin-menu__divider" role="separator"></div>
+                        <div class="fc-admin-menu__group">
+                            <button type="button" class="fc-products-download-dropdown__option fc-admin-menu__option" role="menuitem" data-fc-backups-open>
+                                <span class="fc-admin-menu__option-icon" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                                <span class="fc-admin-menu__option-text">
+                                    <span class="fc-admin-menu__option-label">Backups</span>
+                                    <span class="fc-admin-menu__option-meta">Copies of <?php echo e($fcDownloadCsvName); ?> saved before each change</span>
+                                </span>
+                            </button>
+                        </div>
                     </div>
                     <input
                         type="file"
@@ -238,6 +248,9 @@ $paginationLinks = $page['pagination_links'];
             </footer>
         </section>
     </div>
+    <?php if (!empty($page['can_edit'])) : ?>
+    <?php view('admin.partials.backups-dialog', ['fcBackupsHint' => 'Earlier copies of ' . $fcDownloadCsvName . ', newest first.']); ?>
+    <?php endif; ?>
     <?php if (($page['error'] ?? '') === '') : ?>
     <div class="fc-entries-page__content fc-system-products-body min-h-0 flex-1 overflow-auto">
         <div id="fc-system-products-table-wrap" class="flex flex-col">

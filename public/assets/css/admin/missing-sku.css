@@ -1753,7 +1753,18 @@ html[data-fc-admin-theme='dark'] .fc-ms-chip--done {
     color: var(--fc-admin-text-muted, #64748b);
 }
 
+/* Product name with its store link under the copy button; the height is held so a card without one matches. */
+.fc-ms-details__colour-foot {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    min-height: 1.5rem;
+}
+
 .fc-ms-details__colour-note {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     font-size: 0.71875rem;
     line-height: 1.3;
@@ -1762,7 +1773,8 @@ html[data-fc-admin-theme='dark'] .fc-ms-chip--done {
     white-space: nowrap;
 }
 
-.fc-ms-details .fc-sp-field-copy {
+.fc-ms-details .fc-sp-field-copy,
+.fc-ms-details__open {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1787,19 +1799,24 @@ html[data-fc-admin-theme='dark'] .fc-ms-chip--done {
 .fc-ms-details__section--description:focus-within .fc-sp-field-copy,
 .fc-ms-details__colour:hover .fc-sp-field-copy,
 .fc-ms-details__colour:focus-within .fc-sp-field-copy,
+.fc-ms-details__colour:hover .fc-ms-details__open,
+.fc-ms-details__colour:focus-within .fc-ms-details__open,
 .fc-ms-details .fc-sp-field-copy--copied {
     opacity: 1;
 }
 
 /* No hover on a touch screen, so the buttons stay put there. */
 @media (hover: none) {
-    .fc-ms-details .fc-sp-field-copy {
+    .fc-ms-details .fc-sp-field-copy,
+    .fc-ms-details__open {
         opacity: 1;
     }
 }
 
 .fc-ms-details .fc-sp-field-copy:hover,
-.fc-ms-details .fc-sp-field-copy:focus-visible {
+.fc-ms-details .fc-sp-field-copy:focus-visible,
+.fc-ms-details__open:hover,
+.fc-ms-details__open:focus-visible {
     outline: none;
     border-color: #2271b1;
     color: #2271b1;
@@ -1810,7 +1827,8 @@ html[data-fc-admin-theme='dark'] .fc-ms-chip--done {
     color: #15803d;
 }
 
-.fc-ms-details .fc-sp-field-copy i {
+.fc-ms-details .fc-sp-field-copy i,
+.fc-ms-details__open i {
     font-size: inherit;
 }
 
@@ -1841,7 +1859,9 @@ html[data-fc-admin-theme='dark'] .fc-ms-details__thumb--empty {
 }
 
 html[data-fc-admin-theme='dark'] .fc-ms-details .fc-sp-field-copy:hover,
-html[data-fc-admin-theme='dark'] .fc-ms-details .fc-sp-field-copy:focus-visible {
+html[data-fc-admin-theme='dark'] .fc-ms-details .fc-sp-field-copy:focus-visible,
+html[data-fc-admin-theme='dark'] .fc-ms-details__open:hover,
+html[data-fc-admin-theme='dark'] .fc-ms-details__open:focus-visible {
     border-color: #60a5fa;
     color: #93c5fd;
 }

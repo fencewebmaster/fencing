@@ -8,6 +8,7 @@ use Fc\Admin\Helpers\ViewHelper;
 use Fc\Admin\Models\FenceStyleModel;
 use Fc\Admin\Services\AuthService;
 use Fc\Admin\Services\FenceAccessoryService;
+use Fc\Admin\Services\FenceStyleMaintenanceService;
 use Fc\Admin\Services\PermissionService;
 use Fc\Admin\Services\SlatHeightListService;
 use Fc\Admin\Settings\FenceColorSettings;
@@ -18,6 +19,31 @@ use Fc\Admin\Settings\FenceColorSettings;
  */
 final class FenceStylePresenter
 {
+    /** What the reason in a backup's file name reads as in the Backups dialog; a manual copy shows none. */
+    private const BACKUP_REASON_LABELS = [
+        'manual' => '',
+        'edit'   => 'Before an edit',
+        'status' => 'Before Live / Draft',
+        'import' => 'Before Import Fence Styles',
+    ];
+
+    /**
+     * Fence Styles -> Actions -> Backups: every backup in the folder, newest first, in the shape
+     * BackupPresenter::payload() describes. One backup holds every style's file.
+     *
+     * @return array{ok:bool,folder:string,writable:bool,files:list<array<string,mixed>>}
+     */
+    public static function backupsPayload(): array
+    {
+        return BackupPresenter::payload(
+            FenceStyleMaintenanceService::BACKUP_BUCKET,
+            self::BACKUP_REASON_LABELS,
+            FenceStyleMaintenanceService::backupMatcher(),
+            static fn (string $name): string => $name,
+            FenceStyleMaintenanceService::BACKUP_FILE
+        );
+    }
+
     /**
      * @param array<string, mixed> $info
      * @return array<string, mixed>

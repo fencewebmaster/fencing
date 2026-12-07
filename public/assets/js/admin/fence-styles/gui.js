@@ -2422,8 +2422,8 @@
         if (sectionKey === 'post_options' && field.slug === 'post_length') {
             html += renderFieldGroup(
                 'Cutting',
-                renderGuiField('Cut posts on site', base + '.cut_on_site', !!field.cut_on_site, { type: 'checkbox', span: true }) +
-                    '<p class="fc-fs-gui-field__hint fc-fs-gui-field--span">Shows the Cut posts on site switch above the Post Length tiles, off until the customer turns it on. Left off here, customers are not offered it: a post is only cut where no whole post is long enough.</p>',
+                renderGuiField('Cut posts yourself on site', base + '.cut_on_site', !!field.cut_on_site, { type: 'checkbox', span: true }) +
+                    '<p class="fc-fs-gui-field__hint fc-fs-gui-field--span">Shows the "Cut posts yourself on site" switch above the Post Length tiles, off until the customer turns it on. Left off here, customers are not offered it: a post is only cut where no whole post is long enough.</p>',
                 { nested: true }
             );
         }

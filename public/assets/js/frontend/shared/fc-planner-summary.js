@@ -905,6 +905,7 @@
     }
 
     // Main Slat where Post Options offers Post Length: the stock post the section's posts are cut from, pick or rule.
+    // A cut post says who cuts it, as the drawer does (asked for 30 Nov 2026): the supplier cuts nothing.
     function slatPostLengthSummaryValue(custom_fence, info, slug, tabRow) {
         var offered = (info?.settings?.post_options?.fields || []).some(function(field) {
             return field?.slug === 'post_length';
@@ -913,7 +914,7 @@
             return '';
         }
         var plan = SlatFence.slatPostLengthPlanForSection({ slug: slug, info: custom_fence, data: info, tabInfo: tabRow });
-        return plan ? plan.stock + 'mm' + (plan.pieces > 1 ? ', cut in ' + plan.pieces : '') : '';
+        return plan ? plan.stock + 'mm' + (plan.pieces > 1 ? ', you cut in ' + plan.pieces + ' on site' : '') : '';
     }
 
     function sectionHeaderMeta(tabIdx, fenceName) {

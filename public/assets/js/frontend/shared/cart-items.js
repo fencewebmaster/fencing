@@ -945,7 +945,9 @@ FENCES.cartItems = {
             if (cartKey === "gate") {
                 //Since `gate_kit` shares the same value with `gate`
                 //create the entry for `gate_kit` manually
-                newCartItems.push(FENCES.cartItems.item.gateKit1);
+                // A copy: Glass Pool renames this line in place, and the shared one then carried its hinge
+                // panel slug into every later cart (a Perforated gate after a Glass gate lost its kit).
+                newCartItems.push({ ...FENCES.cartItems.item.gateKit1 });
 
             }
 

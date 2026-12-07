@@ -231,6 +231,21 @@ $fcStoreCsvName  = $page['csv_name'];
                                     </span>
                                 </button>
                             </div>
+                            <div class="fc-admin-menu__divider" role="separator"></div>
+                            <div class="fc-admin-menu__group">
+                                <button
+                                    type="button"
+                                    class="fc-products-download-dropdown__option fc-admin-menu__option"
+                                    role="menuitem"
+                                    data-fc-backups-open
+                                >
+                                    <span class="fc-admin-menu__option-icon" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                                    <span class="fc-admin-menu__option-text">
+                                        <span class="fc-admin-menu__option-label">Backups</span>
+                                        <span class="fc-admin-menu__option-meta">Copies of <?php echo e((string) $page['file_label']); ?> saved before each change</span>
+                                    </span>
+                                </button>
+                            </div>
                         </div>
                         <input
                             type="file"
@@ -448,5 +463,9 @@ $fcStoreCsvName  = $page['csv_name'];
             </footer>
         </section>
     </div>
+    <?php endif; ?>
+
+    <?php if (!empty($page['can_edit'])) : ?>
+    <?php view('admin.partials.backups-dialog', ['fcBackupsHint' => 'Earlier copies of products.csv, newest first.']); ?>
     <?php endif; ?>
 </div>

@@ -24,6 +24,7 @@
     var wcSkuSet = null;
     var wcSkuList = null;
     var wcSkuMetaBySku = null;
+    var wcProductBase = '';
     var wcSkuSetPromise = null;
     var skuStatusTimer = null;
     var activeSkuSuggestWrap = null;
@@ -256,14 +257,15 @@
         return wcSkuSet.has(normalizeSkuValue(value));
     }
 
-    function rememberWcSkuMeta(sku, name, image) {
+    function rememberWcSkuMeta(sku, name, image, slug) {
         if (!wcSkuMetaBySku) {
             wcSkuMetaBySku = Object.create(null);
         }
         wcSkuMetaBySku[sku] = {
             sku: sku,
             name: String(name || '').trim(),
-            image: String(image || '').trim()
+            image: String(image || '').trim(),
+            slug: String(slug || '').trim()
         };
     }
 
@@ -272,7 +274,13 @@
         if (wcSkuMetaBySku && wcSkuMetaBySku[key]) {
             return wcSkuMetaBySku[key];
         }
-        return { sku: key, name: '', image: '' };
+        return { sku: key, name: '', image: '', slug: '' };
+    }
+
+    /* The store page of the product that holds a SKU; '' when the catalogue has no slug for it. */
+    function productUrlForSku(sku) {
+        var slug = metaForSku(sku).slug;
+        return wcProductBase && slug ? wcProductBase + '/product/' + encodeURIComponent(slug) + '/' : '';
     }
 
     function ensureWcSkuIndex() {
@@ -296,6 +304,8 @@
                 var set = new Set();
                 var list = [];
                 wcSkuMetaBySku = Object.create(null);
+                var base = body && body.ok ? String(body.productBase || '').trim().replace(/\/+$/, '') : '';
+                wcProductBase = /^https?:\/\//i.test(base) ? base : '';
                 if (body && body.ok && Array.isArray(body.products) && body.products.length) {
                     body.products.forEach(function (row) {
                         if (!row || typeof row !== 'object') {
@@ -307,7 +317,7 @@
                         }
                         set.add(normalized);
                         list.push(normalized);
-                        rememberWcSkuMeta(normalized, formatProductName(row.name), row.image);
+                        rememberWcSkuMeta(normalized, formatProductName(row.name), row.image, row.slug);
                     });
                 } else if (body && body.ok && Array.isArray(body.skus)) {
                     body.skus.forEach(function (sku) {
@@ -3542,6 +3552,31 @@
             });
         }
 
+        var backupsTrigger = dropdown.querySelector('[data-fc-backups-open]');
+        if (backupsTrigger) {
+            backupsTrigger.addEventListener('click', function (event) {
+                event.preventDefault();
+                closeMenu();
+                // The copies of products.csv in writable/backups/system-products; a restore reloads the page.
+                global.FcAdminBackups.open({
+                    csrf: csrf,
+                    module: 'products',
+                    actions: {
+                        list: 'store-products-backups',
+                        create: 'create-store-products-backup',
+                        restore: 'restore-store-products-backup',
+                        delete: 'delete-store-products-backup',
+                        download: 'download-store-products-backup'
+                    },
+                    nothingNew: 'Nothing new to save: products.csv still matches the newest copy.',
+                    nothingYet: 'There is no products.csv to back up yet.',
+                    restored: function (message) {
+                        reloadWithNotice(message, 'success');
+                    }
+                });
+            });
+        }
+
         if (toggle && panel) {
             toggle.addEventListener('click', function (event) {
                 event.preventDefault();
@@ -4131,6 +4166,7 @@
         existsInCatalogue: skuExistsInCatalogue,
         suggest: suggestSkusFor,
         productName: formatProductName,
+        productUrl: productUrlForSku,
         openGallery: openSkuImageGallery,
         closeGallery: closeSkuImageGallery
     };

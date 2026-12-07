@@ -1477,6 +1477,7 @@ use Fc\Admin\Settings\ThemeSettings;
     <?php elseif ($fcAdminRoute === 'products/store-products') : ?>
     <script src="<?php echo asset('assets/js/admin/core/modal.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/components/image-lightbox.js'); ?>"></script>
+    <script src="<?php echo asset('assets/js/admin/components/backups-dialog.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/products/system-products.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/core/app.js'); ?>"></script>
     <?php elseif ($fcAdminRoute === 'products/product-skus') : ?>
@@ -1487,6 +1488,7 @@ use Fc\Admin\Settings\ThemeSettings;
     <?php elseif ($fcAdminRoute === 'products/system-products') : ?>
     <script src="<?php echo asset('assets/js/admin/core/modal.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/products/store-products-color-filter.js'); ?>"></script>
+    <script src="<?php echo asset('assets/js/admin/components/backups-dialog.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/products/store-products.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/core/app.js'); ?>"></script>
     <?php elseif ($fcAdminRoute === 'products/fence-styles' || preg_match('#^products/fence-styles/edit/#', (string) $fcAdminRoute)) : ?>
@@ -1498,6 +1500,7 @@ use Fc\Admin\Settings\ThemeSettings;
     <script src="<?php echo asset('assets/js/admin/fence-styles/code-editor.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/fence-styles/gui.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/fence-styles/edit.js'); ?>"></script>
+    <script src="<?php echo asset('assets/js/admin/components/backups-dialog.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/fence-styles/fence-styles.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/core/app.js'); ?>"></script>
     <?php else : ?>

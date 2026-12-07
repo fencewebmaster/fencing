@@ -566,10 +566,13 @@ final class CartBuilderService
             $spare += $pieces * $count;
         }
         $posts = $made . ($made === 1 ? ' post' : ' posts');
+        // Says who cuts (asked for 30 Nov 2026): the supplier cuts nothing. "Customer", not "you": the admin's quote
+        // page and the Copy text print this note too, where "you" would read as the staff.
+        $lead = 'Supplied uncut. Customer to cut ';
 
         if ($whole === 0 && count($cutCounts) === 1) {
-            $note = 'Cut ' . ($stockPosts === 1 ? 'this post' : 'each post') . ' into ' . array_key_first($cutCounts)
-                . ' equal pieces to make ' . $posts . '.';
+            $note = $lead . ($stockPosts === 1 ? 'this post' : 'each post') . ' into ' . array_key_first($cutCounts)
+                . ' equal pieces on site to make ' . $posts . '.';
         } else {
             $cuts = [];
             foreach ($cutCounts as $pieces => $count) {
@@ -577,7 +580,7 @@ final class CartBuilderService
                     . ($count > 1 ? ' each' : '');
             }
             $last = array_pop($cuts);
-            $note = 'Cut ' . ($cuts === [] ? '' : implode(', ', $cuts) . ' and ') . $last . ' to make ' . $posts . '.';
+            $note = $lead . ($cuts === [] ? '' : implode(', ', $cuts) . ' and ') . $last . ' on site to make ' . $posts . '.';
             if ($whole > 0) {
                 $note .= ' The other ' . $whole . ($whole === 1 ? ' stays' : ' stay') . ' whole.';
             }

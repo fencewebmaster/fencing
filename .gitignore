@@ -15,6 +15,8 @@ writable/missing-products*
 writable/groups-permissions/*.json
 writable/theme.json
 writable/fences/*.php
+# Backups of a site's own data files (System Products -> Actions -> Backups); the folder is made on first use.
+writable/backups/
 # Writers stage a temp file beside the target and rename it in; an interrupted save or CSV import leaves it behind.
 writable/theme.json.tmp.*
 writable/groups-permissions/*.json.tmp.*

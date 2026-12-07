@@ -649,6 +649,7 @@
             off: 'Not sold in this colour'
         }[state];
         var skuId = 'fc-ms-details-sku-' + index;
+        var storeUrl = state === 'found' && typeof SKU.productUrl === 'function' ? SKU.productUrl(sku) : '';
 
         return (
             '<li class="fc-ms-details__colour fc-ms-details__colour--' + state + '">' +
@@ -671,7 +672,14 @@
                 : '<code class="fc-ms-details__sku" id="' + skuId + '">' + escapeHtml(sku) + '</code>' +
                   (state === 'off' ? '' : copyFieldButton.markup(skuId, colour + ' SKU', { compact: true }))) +
             '</div>' +
+            '<div class="fc-ms-details__colour-foot">' +
             '<div class="fc-ms-details__colour-note" title="' + escapeHtml(note) + '">' + escapeHtml(note) + '</div>' +
+            (storeUrl
+                ? '<a class="fc-ms-details__open" href="' + escapeHtml(storeUrl) + '" target="_blank" rel="noopener noreferrer"' +
+                  ' aria-label="Open the ' + escapeHtml(colour) + ' product in a new tab" title="Open product in a new tab">' +
+                  '<i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>'
+                : '') +
+            '</div>' +
             '</div>' +
             '</li>'
         );

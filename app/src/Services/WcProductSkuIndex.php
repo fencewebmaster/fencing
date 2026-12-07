@@ -10,7 +10,7 @@ namespace Fc\Admin\Services;
 final class WcProductSkuIndex
 {
     /** Bump to invalidate previously written SKU index cache files. */
-    private const CACHE_VERSION = 4;
+    private const CACHE_VERSION = 5;
 
     /**
      * @return list<string>
@@ -88,11 +88,11 @@ final class WcProductSkuIndex
     }
 
     /**
-     * Colour and description are optional: a CSV written before the exporter carried those
+     * Slug, colour and description are optional: a CSV written before the exporter carried those
      * columns still loads, it just leaves them empty.
      *
-     * @param list<array{sku:string,name:string,image:string,colour?:string,description?:string}> $products
-     * @return list<array{sku:string,name:string,image:string,colour:string,description:string}>
+     * @param list<array{sku:string,name:string,image:string,slug?:string,colour?:string,description?:string}> $products
+     * @return list<array{sku:string,name:string,image:string,slug:string,colour:string,description:string}>
      */
     public static function normalizeProductEntries(array $products): array
     {
@@ -115,6 +115,7 @@ final class WcProductSkuIndex
                     'UTF-8'
                 ),
                 'image' => trim((string) ($row['image'] ?? '')),
+                'slug' => trim((string) ($row['slug'] ?? '')),
                 'colour' => trim((string) ($row['colour'] ?? '')),
                 'description' => html_entity_decode(
                     trim((string) ($row['description'] ?? '')),
@@ -130,7 +131,7 @@ final class WcProductSkuIndex
     /**
      * Build / load mtime-cached catalogue entries for one WC source.
      *
-     * @return list<array{sku:string,name:string,image:string,colour:string,description:string}>
+     * @return list<array{sku:string,name:string,image:string,slug:string,colour:string,description:string}>
      */
     public static function entriesForSource(string $source): array
     {
@@ -164,6 +165,7 @@ final class WcProductSkuIndex
         $imagesIndex = 3;
         // -1 until the header names them: these columns post-date the first exports, and a CSV
         // downloaded before them must still load.
+        $slugIndex = -1;
         $colourIndex = -1;
         $descriptionIndex = -1;
         if (is_array($header)) {
@@ -175,6 +177,8 @@ final class WcProductSkuIndex
                     $nameIndex = (int) $i;
                 } elseif ($key === 'IMAGES') {
                     $imagesIndex = (int) $i;
+                } elseif ($key === 'SLUG') {
+                    $slugIndex = (int) $i;
                 } elseif ($key === 'COLOUR' || $key === 'COLOR') {
                     $colourIndex = (int) $i;
                 } elseif ($key === 'DESCRIPTION') {
@@ -202,6 +206,8 @@ final class WcProductSkuIndex
                     'UTF-8'
                 ),
                 'image' => self::firstImageUrl((string) ($row[$imagesIndex] ?? '')),
+                // A variation's row carries its parent's slug, so the link lands on the product page.
+                'slug' => $slugIndex < 0 ? '' : trim((string) ($row[$slugIndex] ?? '')),
                 'colour' => $colourIndex < 0 ? '' : trim((string) ($row[$colourIndex] ?? '')),
                 'description' => $descriptionIndex < 0
                     ? ''
@@ -237,7 +243,7 @@ final class WcProductSkuIndex
     /**
      * Union of catalogue entries across GO + JG (first SKU wins).
      *
-     * @return list<array{sku:string,name:string,image:string,colour:string,description:string}>
+     * @return list<array{sku:string,name:string,image:string,slug:string,colour:string,description:string}>
      */
     public static function catalogueUnion(): array
     {
@@ -283,7 +289,9 @@ final class WcProductSkuIndex
      * uses neither, and 2,800 descriptions would add megabytes to a payload every admin page
      * that touches a SKU field downloads.
      *
-     * @return array{ok:bool,skus:list<string>,products:list<array{sku:string,name:string,image:string}>}
+     * The slug is the exception: the Product SKUs details modal links each colour to its store page.
+     *
+     * @return array{ok:bool,skus:list<string>,products:list<array{sku:string,name:string,image:string,slug:string}>}
      */
     public static function indexPayload(): array
     {
@@ -292,6 +300,7 @@ final class WcProductSkuIndex
                 'sku' => $row['sku'],
                 'name' => $row['name'],
                 'image' => $row['image'],
+                'slug' => $row['slug'],
             ],
             self::catalogueUnion()
         );

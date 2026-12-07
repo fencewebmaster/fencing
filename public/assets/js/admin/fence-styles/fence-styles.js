@@ -570,6 +570,36 @@
                 event.preventDefault();
                 closeAllCardGearMenus(container);
                 bulkExportAllStyles(container);
+                return;
+            }
+
+            if (event.target.closest('[data-fc-backups-open]')) {
+                event.preventDefault();
+                closeAllCardGearMenus(container);
+                openBackups(getCsrf());
+            }
+        });
+    }
+
+    /* Backups: each copy in writable/backups/fence-styles holds every style. A restore changes the cards behind, so closing reloads. */
+    function openBackups(csrf) {
+        global.FcAdminBackups.open({
+            csrf: csrf,
+            module: 'fenceStyles',
+            actions: {
+                list: 'backups',
+                create: 'create-backup',
+                restore: 'restore-backup',
+                delete: 'delete-backup',
+                download: 'download-backup'
+            },
+            nothingNew: 'Nothing new to save: the fence styles still match the newest copy.',
+            nothingYet: 'There are no fence style files to back up yet.',
+            restores: 'all fence styles',
+            closed: function (changed) {
+                if (changed) {
+                    global.location.reload();
+                }
             }
         });
     }
@@ -615,6 +645,15 @@
             '<span class="fc-admin-menu__option-text">' +
             '<span class="fc-admin-menu__option-label">Import Fence Styles</span>' +
             '<span class="fc-admin-menu__option-meta">Load styles from a .json file</span>' +
+            '</span></button>' +
+            '</div>' +
+            '<div class="fc-admin-menu__divider" role="separator"></div>' +
+            '<div class="fc-admin-menu__group">' +
+            '<button type="button" class="fc-products-download-dropdown__option fc-admin-menu__option" role="menuitem" data-fc-backups-open>' +
+            '<span class="fc-admin-menu__option-icon" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left"></i></span>' +
+            '<span class="fc-admin-menu__option-text">' +
+            '<span class="fc-admin-menu__option-label">Backups</span>' +
+            '<span class="fc-admin-menu__option-meta">A copy of all styles, saved before each change</span>' +
             '</span></button>' +
             '</div>' +
             '</div>' +

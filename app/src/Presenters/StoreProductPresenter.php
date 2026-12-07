@@ -10,10 +10,12 @@ use Fc\Admin\Helpers\ViewHelper;
 use Fc\Admin\Models\StoreProductModel;
 use Fc\Admin\Services\AdminSiteRegistry;
 use Fc\Admin\Services\AuthService;
+use Fc\Admin\Services\BackupService;
 use Fc\Admin\Services\FenceCatalogService;
 use Fc\Admin\Services\MissingSkuScanService;
 use Fc\Admin\Services\PermissionService;
 use Fc\Admin\Services\ProductLookupQueryService;
+use Fc\Admin\Services\StoreProductMaintenanceService;
 use Fc\Admin\Settings\FenceColorSettings;
 
 /**
@@ -27,6 +29,18 @@ final class StoreProductPresenter
 {
     /** Regex class body for the icons descriptions carry as decoration (✔️ 🧰 ⊕ and arrows) and the emoji joiners. */
     private const DESCRIPTION_ICONS = '\x{2190}-\x{2BFF}\x{1F000}-\x{1FAFF}\x{FE0F}\x{200D}';
+
+    /** What the reason in a backup's file name reads as in the Backups dialog; a manual copy shows none. */
+    private const BACKUP_REASON_LABELS = [
+        'manual'  => '',
+        'import'  => 'Before Import CSV',
+        'merge'   => 'Before Add / Update Rows',
+        'update'  => 'Before Update Products',
+        'edit'    => 'Before row edits',
+        'reorder' => 'Before a reorder',
+        // Restore saves no copy any more; the ones it made before Dec 2026 are still listed.
+        'restore' => 'Before a restore',
+    ];
 
     /**
      * Columns shown on the system-products list table (products.csv).
@@ -1177,6 +1191,31 @@ final class StoreProductPresenter
                 'csrf'    => AuthService::csrfToken(),
             ]),
         ];
+    }
+
+    /**
+     * System Products -> Actions -> Backups: every copy of products.csv in the backups folder,
+     * newest first, in the shape BackupPresenter::payload() describes.
+     *
+     * @return array{ok:bool,folder:string,writable:bool,files:list<array<string,mixed>>}
+     */
+    public static function backupsPayload(): array
+    {
+        $live = StoreProductModel::csvPath();
+
+        return BackupPresenter::payload(
+            StoreProductMaintenanceService::BACKUP_BUCKET,
+            self::BACKUP_REASON_LABELS,
+            static fn (string $copy): bool => BackupService::sameBytes($copy, $live),
+            static fn (string $name): string => self::backupDownloadName($name),
+            basename($live)
+        );
+    }
+
+    /** A backup's save-as name: the site first, as the Export CSV download has it. */
+    public static function backupDownloadName(string $name): string
+    {
+        return AdminSiteRegistry::currentSiteFilenameSlug() . '-system-' . $name;
     }
 
     /** The Product SKUs download's file name, shared by the menu item and the response header. */

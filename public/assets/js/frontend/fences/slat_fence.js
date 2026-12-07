@@ -714,6 +714,11 @@ SlatFence = {
     /** A Post Length tile's status lines: recommended or why it is off, then what a longer or cut post means. */
     postLengthTileStatusHtml: function(plan, option) {
         if (option.pieces < 1) {
+            // No "Needs cutting" tag where the site does not offer the switch (asked for 1 Dec 2026): the tile is only
+            // greyed there, and a tap on it still says why.
+            if (option.why === 'cut' && !this.slatPostCutOffered()) {
+                return '';
+            }
             return '<span class="fc-option-tag fc-option-tag--off">' + (option.why === 'cut' ? 'Needs cutting' : 'Too short') + '</span>';
         }
         var spare = Math.floor(option.stock / option.pieces) - plan.need,
@@ -757,7 +762,7 @@ SlatFence = {
         return {
             title: 'Your posts need ' + mm(plan.need),
             why: why,
-            body: why + (plan.pieces === 1 && spare >= 50 ? ' The ' + plan.stock + 'mm post leaves ' + mm(spare) + ' to trim on site.' : '')
+            body: why + (plan.pieces === 1 && spare >= 50 ? ' The ' + plan.stock + 'mm post leaves ' + mm(spare) + ' for you to trim on site.' : '')
         };
     },
 
@@ -766,7 +771,7 @@ SlatFence = {
         return '<div class="fc-post-cut fc-form-field" name="post_cut" type="switch_option" value="">' +
             '<label class="fc-post-cut__row">' +
             '<span class="fc-post-cut__text">' +
-            '<span class="fc-post-cut__title">Cut posts on site</span>' +
+            '<span class="fc-post-cut__title">Cut posts yourself on site</span>' +
             '<span class="fc-post-cut__line" id="fc-post-cut-line"></span>' +
             '</span>' +
             '<input type="checkbox" class="fc-post-cut__input" role="switch" aria-describedby="fc-post-cut-line">' +
@@ -775,20 +780,24 @@ SlatFence = {
             '</div>';
     },
 
-    /** The line under the switch: what its state means for the post in effect on this section. */
+    // The line under the switch: what its state means for the post in effect on this section. Where posts are cut it
+    // says the customer cuts them (asked for 30 Nov 2026): the supplier cuts nothing, and no line said so.
     postCutLine: function(plan) {
         if (plan.cutLocked) {
             return plan.cutInEffect
-                ? 'Posts over ' + this.formatPostMm(plan.wholeMax) + ' are cut from ' + plan.stock + 'mm lengths, ' + plan.pieces + ' from each.'
+                ? 'Posts over ' + this.formatPostMm(plan.wholeMax) + ' are supplied as uncut ' + plan.stock + 'mm lengths for you to cut on site, ' +
+                    plan.pieces + ' posts from each. You will need a saw.'
                 : 'A post this long takes a whole ' + plan.stock + 'mm length, so there is nothing to cut.';
         }
         if (!plan.cut) {
             return 'Each post is supplied as one whole post.' + (plan.cutGain
-                ? ' Turn this on to make ' + plan.cutGain.pieces + ' posts from each ' + plan.cutGain.stock + 'mm post.'
+                ? ' Turn this on only if you will cut posts yourself on site: each ' + plan.cutGain.stock + 'mm post then makes ' +
+                    plan.cutGain.pieces + ' posts.'
                 : '');
         }
         if (plan.pieces > 1) {
-            return 'One ' + plan.stock + 'mm post makes ' + plan.pieces + ' posts for this fence, so you buy fewer. You will need a saw.';
+            return 'Posts are supplied uncut for you to cut on site. One ' + plan.stock + 'mm post makes ' + plan.pieces +
+                ' posts for this fence, so you buy fewer. You will need a saw.';
         }
         var longer = plan.options.find(function(option) {
             return option.pieces > 1;
@@ -1092,7 +1101,7 @@ SlatFence = {
                 .attr('data-unavailable-note', off
                     ? (needsCut
                         ? (offered
-                            ? 'Turn on Cut posts on site to use a ' + option.stock + 'mm length for this section.'
+                            ? 'Turn on "Cut posts yourself on site" to use a ' + option.stock + 'mm length for this section.'
                             : 'A ' + option.stock + 'mm length would have to be cut for this section, and its posts are supplied whole.')
                         : tooShort)
                     : null);
@@ -1123,7 +1132,7 @@ SlatFence = {
                 held + (lost?.why === 'cut' ? 'mm posts need cutting' : 'mm posts are too short now'),
                 $('<i>').text(
                     (lost?.why === 'cut'
-                        ? (offered ? 'Cut posts on site is off' : 'Posts are supplied whole')
+                        ? (offered ? '"Cut posts yourself on site" is off' : 'Posts are supplied whole')
                         : 'With ' + plan.footingTitle + ' this section needs posts of ' + mm(plan.need)) +
                     ', so Post Length is back on the recommended ' + plan.recommended + 'mm post.'
                 ).html(),
