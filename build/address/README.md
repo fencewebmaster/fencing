@@ -28,7 +28,8 @@ The file has one line per street in a suburb: current streets with at least one 
 confirmed streets nobody lives on yet, each with the postcode most of its addresses carry and its address
 count (busier streets rank first). The first line is a meta record (release, build date, street count,
 street-type abbreviations). Lines are sorted by their search key, which the lookup binary-searches, so the
-file is never loaded whole and a lookup takes a few milliseconds.
+file is never loaded whole and a lookup takes a few milliseconds. The field asks from two letters of the
+street; those read the most lines (the widest start, "ma", is about 20,000 streets) and take 20 to 40 ms.
 
 ## Live sites
 

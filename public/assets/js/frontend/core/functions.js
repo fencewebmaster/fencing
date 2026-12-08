@@ -10960,9 +10960,11 @@ $.fn.scrollCenter = function(elem, speed) {
 //----------------------------------------------------------------------------------
 
 // Address suggestions: FC's own street list (address-lookup, built from the national G-NAF file) in place of Google Places.
-var FC_ADDRESS_MIN_CHARS = 3;
+// Two letters of the street, as the server takes (AddressLookupService::MIN_CHARS): edit in pairs.
+var FC_ADDRESS_MIN_CHARS = 2;
 // A unit, lot or house number typed before the street ("3/12", "unit 4, 12", "lot 9"): kept as typed in the filled address.
 var FC_ADDRESS_NUMBER_PREFIX = /^\s*((?:(?:unit|u|apt|apartment|flat|shop|suite|lot|level|lvl)\.?\s*)?\d+[a-z]?(?:\s*[\/-]\s*\d+[a-z]?)*(?:\s*,?\s+\d+[a-z]?(?:\s*-\s*\d+[a-z]?)?)?)[\s,]+(?=\D)/i;
+var FC_ADDRESS_UNIT_WORDS = ['unit', 'u', 'apt', 'apartment', 'flat', 'shop', 'suite', 'lot', 'level', 'lvl'];
 // Short forms that bold a whole word in the list ("tce" lights up Terrace): G-NAF spells street types out.
 var FC_ADDRESS_ABBR = {
     av: 'avenue', ave: 'avenue', bvd: 'boulevard', blvd: 'boulevard', cct: 'circuit', cl: 'close', cr: 'crescent',
@@ -10999,6 +11001,24 @@ function fcAddressStreetPart(value) {
 
 function fcAddressTokens(text) {
     return String(text).toLowerCase().replace(/['’`]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/** Letters the server will search. A number still on its own ("12", "unit 4") is dropped there: asked, it answered "no match". */
+function fcAddressSearchLength(street) {
+    var words = fcAddressTokens(street);
+    var isNumber = function(word) {
+        return /^\d+[a-z]?$/.test(word || '');
+    };
+    while (words.length) {
+        if (isNumber(words[0])) {
+            words.shift();
+        } else if (FC_ADDRESS_UNIT_WORDS.indexOf(words[0]) !== -1 && isNumber(words[1])) {
+            words.splice(0, 2);
+        } else {
+            break;
+        }
+    }
+    return words.join('').length;
 }
 
 /** Tell screen readers what the list now holds; cleared first so the same words are read again. */
@@ -11057,7 +11077,7 @@ function fcAddressSetup(input) {
 
 function fcAddressLookup(state) {
     var street = fcAddressStreetPart(state.input.value);
-    if (street.replace(/[^a-z0-9]/gi, '').length < FC_ADDRESS_MIN_CHARS) {
+    if (fcAddressSearchLength(street) < FC_ADDRESS_MIN_CHARS) {
         fcAddressClose(state);
         return;
     }
@@ -11101,7 +11121,8 @@ function fcAddressLookup(state) {
                 available: !(data && data.available === false)
             };
             fcAddressCache[key] = payload;
-            if (document.activeElement === state.input) {
+            // A letter typed since has its own answer coming: drawn under it, this one listed streets that no longer matched.
+            if (document.activeElement === state.input && fcAddressStreetPart(state.input.value) === street) {
                 fcAddressRender(state, payload);
             }
         })
@@ -11395,7 +11416,8 @@ document.addEventListener('keydown', function(e) {
         e.preventDefault();
         e.stopImmediatePropagation();
         fcAddressClose(state);
-    } else if (e.key === 'Tab') {
+    } else if (e.key === 'Tab' || e.key === 'Enter') {
+        // Enter with no row chosen walks on as in any field: with the list left up it fell through to the form's submit.
         fcAddressClose(state);
     }
 }, true);

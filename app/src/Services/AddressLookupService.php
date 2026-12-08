@@ -20,9 +20,10 @@ final class AddressLookupService
     public const META_KEY = '!';
     public const STATES = ['ACT', 'NSW', 'NT', 'OT', 'QLD', 'SA', 'TAS', 'VIC', 'WA'];
 
-    private const MIN_CHARS = 3;
+    // Two letters, as the field asks from (FC_ADDRESS_MIN_CHARS in functions.js): edit in pairs.
+    private const MIN_CHARS = 2;
     private const MAX_RESULTS = 6;
-    // Lines read from one first-word range: a three-letter start covers a few thousand streets at most.
+    // Lines read from one first-word range: the widest two-letter start (MA) covers about 20,000 streets.
     private const MAX_SCAN = 40000;
 
     // Typed before the street; dropped from the search, kept by the browser for the filled address.
@@ -133,6 +134,10 @@ final class AddressLookupService
                 $firsts[] = self::NAME_ABBR[$tokens[0]];
             }
 
+            // Two letters are the start of a name: scored as a whole word, the few streets called "Ha" outranked Hay Street.
+            $nameStart = count($tokens) === 1 && strlen($tokens[0]) < 3;
+            $byRank = static fn (array $a, array $b): int => $a[0] <=> $b[0];
+
             $matches = [];
             foreach ($firsts as $first) {
                 fseek($fh, self::lowerBound($fh, $start, $size, $first));
@@ -146,24 +151,30 @@ final class AddressLookupService
                     if ($score === null) {
                         continue;
                     }
+                    if ($nameStart) {
+                        $score = 0;
+                    }
                     if ($stateHint !== '' && str_contains($line, '"s":"' . $stateHint . '"')) {
                         $score += 15;
                     }
-                    $matches[$key] = [$score, preg_match('/"c":(\d+)/', $line, $c) ? (int) $c[1] : 0, $key, $line];
+                    // Best match first, then the busier street (more addresses), then A-Z.
+                    $rank = [-$score, preg_match('/"c":(\d+)/', $line, $c) ? -(int) $c[1] : 0, $key];
+                    // Only the best few are kept while reading: sorting a two-letter start's 20,000 streets took 75 ms.
+                    if (isset($matches[self::MAX_RESULTS - 1]) && $rank >= $matches[self::MAX_RESULTS - 1][0]) {
+                        continue;
+                    }
+                    $matches[] = [$rank, $line];
+                    usort($matches, $byRank);
+                    $matches = array_slice($matches, 0, self::MAX_RESULTS);
                 }
             }
         } finally {
             fclose($fh);
         }
 
-        // Best match first, then the busier street (more addresses), then A-Z.
-        usort($matches, static function (array $a, array $b): int {
-            return [$b[0], $b[1], $a[2]] <=> [$a[0], $a[1], $b[2]];
-        });
-
         $results = [];
-        foreach (array_slice($matches, 0, self::MAX_RESULTS) as $match) {
-            $row = json_decode($match[3], true);
+        foreach ($matches as $match) {
+            $row = json_decode($match[1], true);
             if (!is_array($row)) {
                 continue;
             }
