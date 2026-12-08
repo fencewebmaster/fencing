@@ -1195,6 +1195,20 @@ class FenceCalculator {
                 }
             }
 
+            // Centre on a style laid by the plain rule (Flat Top, Barr, Perforated): an even count, half each side of the gate.
+            if (
+                typeof SlatFence !== 'undefined' &&
+                !SlatFence.isMainSlatSlug(i) &&
+                !gateOnly &&
+                C17 > 0 &&
+                SlatFence.isGateCentred(i, gate_data) &&
+                !panel_options_data?.slug?.includes('full')
+            ) {
+                // C14 still holds one end post; the helper takes the run between the two end posts.
+                C17 = SlatFence.centredGatePanelQty(i, C17, C14 - post_panel, post_panel, 0);
+                C16 = C17;
+            }
+
             let C21 = C8 > 0 ? 1 : 0;
             let D17 = Math.round(C14 / C17);
             let D18 = C5;

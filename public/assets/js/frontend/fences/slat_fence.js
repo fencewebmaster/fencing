@@ -3854,6 +3854,16 @@ SlatFence = {
                 : 'Gate and fence stand on one ground line, and the gate\'s top sits ' + mm + ' below the fence.'));
     },
 
+    // Hinge Position is a single gate's (asked for Dec 2026): a double hangs a leaf off each post. Hidden, the gate save carries it.
+    syncGateHingeField: function() {
+        var $field = $('#fc-control-modal .fc-form-field[name="gate_hinge_side"]');
+        if (!$field.length) {
+            return;
+        }
+        var fd = typeof getSelectedFenceData === 'function' ? getSelectedFenceData() : null;
+        $field.closest('.fencing-modal-area').toggle(!this.resolveGateTypeIsDouble(fd));
+    },
+
     /** A Gate Alignment tile was picked: stored with the gate's fields and the fence redrawn, as a Gate Height pick is. */
     pickGateAlign: function($pick) {
         var $field = $pick.closest('.fc-form-field[name="gate_align"]'),
@@ -4816,9 +4826,14 @@ SlatFence = {
         return this.getCalcGateSpanMm(slug, gateSize, gate_data, post_panel) + gatePostGaps;
     },
 
-    /** The customer pressed Centre on this gate. Main Slat only. */
+    /** Styles whose gate drawer has the Centre button: main Slat, then Flat Top, Barr and Premium Perforated (asked for Dec 2026). */
+    offersCentreGate: function(slug) {
+        return this.isMainSlatSlug(slug) || ['flat_top', 'barr', 'perforated_pool'].includes(slug);
+    },
+
+    /** The customer pressed Centre on this gate. */
     isGateCentred: function(slug, gate_data) {
-        return this.isMainSlatSlug(slug) && gate_data?.[0]?.settings?.centred === true;
+        return this.offersCentreGate(slug) && gate_data?.[0]?.settings?.centred === true;
     },
 
     /** Panel a centred gate follows, from the panels actually laid; null when it isn't centred. */
@@ -4834,7 +4849,7 @@ SlatFence = {
         var gate_data = (fd?.info || []).filter(function(item) {
             return item && item.control_key === 'gate';
         });
-        if (!gate_data.length || !this.isMainSlatSlug(fd.slug) || this.isGateCentred(fd.slug, gate_data)) {
+        if (!gate_data.length || !this.offersCentreGate(fd.slug) || this.isGateCentred(fd.slug, gate_data)) {
             return false;
         }
         var calc = calculate_fences();
@@ -4850,7 +4865,7 @@ SlatFence = {
 
     /** Moves that change a centred run's panel count: pressing Centre, or any move off it. */
     isCentreGateMove: function(slug, gate_data, move) {
-        if (!this.isMainSlatSlug(slug)) {
+        if (!this.offersCentreGate(slug)) {
             return false;
         }
         return move === 'centre' ||

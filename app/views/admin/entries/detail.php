@@ -187,14 +187,40 @@ $item = $page['item'];
                 </div>
             </section>
 
-            <section class="fc-entries-detail-panel fc-entries-detail-panel--cart">
-                <header class="fc-entries-detail-panel__head">
-                    <div class="fc-entries-detail-panel__head-text">
+            <section class="fc-entries-detail-panel fc-entries-detail-panel--cart" data-fc-entries-detail-tabs>
+                <header class="fc-entries-detail-panel__head fc-entries-detail-panel__head--tabs">
+                    <div class="fc-entries-detail-panel__head-text" data-fc-entries-tab-head="cart">
                         <h3 class="fc-entries-detail-panel__title">Cart items</h3>
                         <p class="fc-entries-detail-panel__subtitle"><?php echo e((string) ($page['cart_subtitle'] ?? '')); ?></p>
                     </div>
+                    <div class="fc-entries-detail-panel__head-text" data-fc-entries-tab-head="summary" hidden>
+                        <h3 class="fc-entries-detail-panel__title">Fence Summary</h3>
+                        <p class="fc-entries-detail-panel__subtitle"><?php echo e((string) ($page['summary_subtitle'] ?? '')); ?></p>
+                    </div>
+                    <div class="btn-group fc-entries-detail-tabs" role="tablist" aria-label="Quote views">
+                        <button
+                            type="button"
+                            role="tab"
+                            id="fc-entries-tab-cart"
+                            class="btn btn-sm btn-light is-active"
+                            data-fc-entries-tab="cart"
+                            aria-selected="true"
+                            aria-controls="fc-entries-pane-cart"
+                        >Cart items</button>
+                        <button
+                            type="button"
+                            role="tab"
+                            id="fc-entries-tab-summary"
+                            class="btn btn-sm btn-light"
+                            data-fc-entries-tab="summary"
+                            aria-selected="false"
+                            aria-controls="fc-entries-pane-summary"
+                            tabindex="-1"
+                        >Fence Summary</button>
+                    </div>
                 </header>
 
+                <div class="fc-entries-detail-pane" id="fc-entries-pane-cart" role="tabpanel" aria-labelledby="fc-entries-tab-cart" data-fc-entries-pane="cart">
                 <div class="fc-entries-detail-panel__body fc-entries-detail-panel__body--flush fc-entries-detail-panel__body--cart">
                 <div class="fc-entries-detail-panel__cart-main" data-fc-lazy-root>
                 <?php if (empty($page['has_cart_items'])) : ?>
@@ -369,6 +395,37 @@ $item = $page['item'];
                     <span data-fc-cart-footer-lines><?php echo e((string) ($page['cart_lines_label'] ?? '')); ?></span>
                     <span class="fc-entries-detail-panel__foot-total" data-fc-cart-footer-units><?php echo e((string) ($page['cart_units_label'] ?? '')); ?></span>
                 </footer>
+                </div>
+
+                <div class="fc-entries-detail-pane" id="fc-entries-pane-summary" role="tabpanel" aria-labelledby="fc-entries-tab-summary" data-fc-entries-pane="summary" hidden>
+                <?php if (empty($page['has_summary_plan'])) : ?>
+                <div class="fc-entries-detail-page__cart-empty">
+                    <i class="fa-solid fa-ruler-combined fc-entries-detail-page__cart-empty-icon" aria-hidden="true"></i>
+                    <p class="fc-entries-detail-page__cart-empty-title">No fence sections</p>
+                    <p class="fc-entries-detail-page__cart-empty-text">This planner does not have a saved fence plan yet.</p>
+                </div>
+                <?php else : ?>
+                <?php /* The saved plan, for entries/detail-summary.js: the planner's own scripts read it on the engine page. */ ?>
+                <script type="application/json" id="fc-entries-summary-bootstrap"><?php echo $page['summary_bootstrap_json']; ?></script>
+                <div
+                    class="fc-entries-detail-panel__body fc-entries-summary"
+                    data-fc-entries-summary
+                    data-fc-summary-engine="<?php echo e((string) ($page['summary_engine_url'] ?? '')); ?>"
+                >
+                    <div class="fc-entries-detail-page__cart-empty" data-fc-summary-loading role="status">
+                        <i class="fa-solid fa-spinner fa-spin fc-entries-detail-page__cart-empty-icon" aria-hidden="true"></i>
+                        <p class="fc-entries-detail-page__cart-empty-title">Reading the saved plan…</p>
+                    </div>
+                    <div class="fc-entries-detail-page__cart-empty" data-fc-summary-error role="alert" hidden>
+                        <i class="fa-solid fa-triangle-exclamation fc-entries-detail-page__cart-empty-icon" aria-hidden="true"></i>
+                        <p class="fc-entries-detail-page__cart-empty-title">Fence Summary not available</p>
+                        <p class="fc-entries-detail-page__cart-empty-text">The saved plan could not be read. Open planner, under Actions, loads the quote itself.</p>
+                        <button type="button" class="btn btn-sm btn-light fc-entries-summary__retry" data-fc-summary-retry>Try again</button>
+                    </div>
+                    <div class="fc-entries-modal__meta fc-entries-modal__meta--detail" data-fc-summary-sections hidden></div>
+                </div>
+                <?php endif; ?>
+                </div>
             </section>
         </div>
     </div>

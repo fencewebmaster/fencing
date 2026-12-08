@@ -1210,7 +1210,7 @@ FENCE = {
             'unit': FENCES.defaultValues.unit
         }
 
-        // This rewrites the whole row, so Slat's Centre choice has to be carried across.
+        // This rewrites the whole row, so the Centre choice has to be carried across.
         if (gateRowPrev?.settings?.centred) {
             settings.centred = true;
         }
@@ -1283,6 +1283,15 @@ FENCE = {
                     return row && row.key === 'gate_align';
                 })) {
                     settings.fields.push(prevGateAlign);
+                }
+                // Hinge Position hides on a double gate: carried, so the side is still the customer's on a single again.
+                var prevGateHinge = fieldsPrev.find(function(row) {
+                    return row && row.key === 'gate_hinge_side';
+                });
+                if (prevGateHinge && !settings.fields.some(function(row) {
+                    return row && row.key === 'gate_hinge_side';
+                })) {
+                    settings.fields.push(prevGateHinge);
                 }
             }
 
@@ -1373,7 +1382,7 @@ FENCE = {
 
         if(find_gate.length) {
             placement = find_gate[0]?.settings?.placement;
-            // Slat Centre: the middle of the panels this render laid, not a bay stored at an older length.
+            // Centre: the middle of the panels this render laid, not a bay stored at an older length.
             var centredPlacement = SlatFence.getCentredGatePlacement(i, find_gate, panel_count);
             if (centredPlacement !== null) {
                 placement = centredPlacement;
@@ -1945,7 +1954,7 @@ FENCE = {
             return;
         }
 
-        // Slat Centre changes the panel count too, so it is stored below and the render lays both.
+        // Centre changes the panel count too, so it is stored below and the render lays both.
         var slatCentreMove = !!fdMoveGate && SlatFence.isCentreGateMove(fdMoveGate.slug, gate_data, move);
 
         if (slatCentreMove) {

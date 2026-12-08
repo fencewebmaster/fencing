@@ -8,6 +8,7 @@ use Fc\Admin\Controllers\Frontend\AddressLookupController;
 use Fc\Admin\Controllers\Frontend\AjaxController;
 use Fc\Admin\Controllers\Frontend\CaptureImageController;
 use Fc\Admin\Controllers\Frontend\CheckoutController;
+use Fc\Admin\Controllers\Frontend\FenceSummaryController;
 use Fc\Admin\Controllers\Frontend\HomeController;
 use Fc\Admin\Controllers\Frontend\LookupController;
 use Fc\Admin\Controllers\Frontend\NotFoundController;
@@ -207,6 +208,11 @@ return [
         // Same-origin copies of catalogue product images for the project plan's PNG/PDF capture (the store sends no CORS header).
         $router->get('capture-image', static function (Request $request): void {
             (new CaptureImageController($request))->index();
+        });
+
+        // The planner's scripts alone, for the admin entry page's Fence Summary tab (it frames this, out of sight).
+        $router->get('fence-summary', static function (Request $request): void {
+            (new FenceSummaryController($request))->index();
         });
 
         // Product lookup.

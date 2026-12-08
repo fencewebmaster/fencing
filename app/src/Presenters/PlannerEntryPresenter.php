@@ -638,8 +638,41 @@ final class PlannerEntryPresenter
         );
         $item['post_finish'] = self::postFinishLabel($row->project_plans_data ?? null);
         $item['cart_items'] = self::parseEntryCartItems($row);
+        $item['summary_plan'] = self::summaryPlan($row);
 
         return $item;
+    }
+
+    /**
+     * A saved quote's plan, as the Fence Summary engine takes it (fence-summary/engine.js build()).
+     * The fence and cart columns go as saved, the strings the project plan page restores from; of
+     * project_plans_data only the Post Finish picks go, the one part of it the summary reads.
+     *
+     * @return array{fences:string,cartItems:string,sectionCount:int,postFinish:list<array<string,string>>}
+     */
+    public static function summaryPlan(object $row): array
+    {
+        $plans = self::decodeJsonField($row->project_plans_data ?? null);
+        $postFinish = [];
+
+        foreach (is_array($plans['post_finish'] ?? null) ? $plans['post_finish'] : [] as $pick) {
+            if (!is_array($pick)) {
+                continue;
+            }
+            $postFinish[] = [
+                'fence' => (string) ($pick['fence'] ?? ''),
+                'id' => (string) ($pick['id'] ?? ''),
+                'category' => (string) ($pick['category'] ?? ''),
+                'name' => (string) ($pick['name'] ?? ''),
+            ];
+        }
+
+        return [
+            'fences' => is_string($row->fence_data ?? null) ? $row->fence_data : '',
+            'cartItems' => is_string($row->cart_items_data ?? null) ? $row->cart_items_data : '',
+            'sectionCount' => isset($row->section_count) ? (int) $row->section_count : 0,
+            'postFinish' => $postFinish,
+        ];
     }
 
     private static function routeSlug(): string
@@ -2210,6 +2243,13 @@ final class PlannerEntryPresenter
             ];
         }
 
+        // Fence Summary tab: entries/detail-summary.js hands this plan to the engine page and prints the rows it returns.
+        $summaryPlan = is_array($item) && is_array($item['summary_plan'] ?? null) ? $item['summary_plan'] : [];
+        $summaryFences = self::decodeJsonField($summaryPlan['fences'] ?? null);
+        // One count for the subtitle and the engine: the saved sections, or section_count where it is higher.
+        $summarySections = max((int) ($summaryPlan['sectionCount'] ?? 0), count($summaryFences));
+        $summaryPlan['sectionCount'] = $summarySections;
+
         return [
             'entry_id' => $entryId,
             'item' => $item,
@@ -2244,6 +2284,13 @@ final class PlannerEntryPresenter
                 : 'Saved products for this quote',
             'cart_lines_label' => count($cartItems) . ' line' . (count($cartItems) === 1 ? '' : 's'),
             'cart_units_label' => $cartTotalQty . ' total units',
+            'has_summary_plan' => $summaryFences !== [],
+            'summary_subtitle' => $summaryFences !== []
+                ? $summarySections . ' section' . ($summarySections === 1 ? '' : 's') . ' · as the planner\'s Summary shows '
+                    . ($summarySections === 1 ? 'it' : 'them')
+                : 'The fence sections of this quote',
+            'summary_engine_url' => $appBase . '/fence-summary',
+            'summary_bootstrap_json' => ViewHelper::bootstrapJson($summaryFences !== [] ? $summaryPlan : []),
         ];
     }
 }

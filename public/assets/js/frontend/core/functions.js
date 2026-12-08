@@ -2170,12 +2170,12 @@ function fcSyncGateMoveControlsState() {
         return;
     }
 
-    // Centre is main Slat only; in every other style Your Gate Details keeps the full width.
+    // Centre is for the styles offersCentreGate() lists; in every other style Your Gate Details keeps the full width.
     var fdCentre = null;
     try {
         fdCentre = getSelectedFenceData();
     } catch (eCentre) {}
-    var offersCentre = !!fdCentre && typeof SlatFence !== 'undefined' && SlatFence.isMainSlatSlug(fdCentre.slug);
+    var offersCentre = !!fdCentre && typeof SlatFence !== 'undefined' && SlatFence.offersCentreGate(fdCentre.slug);
     $moveBtns.filter('[data-move="centre"]').closest('.fc-gate-modal-centre').toggleClass('fc-d-none', !offersCentre);
 
     if (panelBayCount < 1) {
@@ -5761,8 +5761,10 @@ function fcApplyEndLabelParens(scope) {
  * click still lands. Hinge side comes from panel-gate-left/right, the same pairing z_fence makes
  * when it sets fc-hinges-left alongside panel-gate-left - hinges screw into the post, so the
  * post side is the hinge side. A double gate hangs off both posts and meets in the middle.
+ * `hingeSide` ('left' / 'right', from fcGateHingeSide) is the customer's own Hinge Position and
+ * outranks the post side for a single gate.
  */
-function fcRenderGateHardware(scope) {
+function fcRenderGateHardware(scope, hingeSide) {
     var $scope = scope ? $(scope) : $(document);
     if (!$scope.length) {
         return;
@@ -5777,13 +5779,37 @@ function fcRenderGateHardware(scope) {
         $container.find('.fencing-panel-gate').each(function() {
             var $gate = $(this);
             var isDouble = $gate.find('.double-gate').length > 0;
-            var side = $gate.hasClass('panel-gate-left') ? 'left' : 'right';
+            var side = hingeSide || ($gate.hasClass('panel-gate-left') ? 'left' : 'right');
             var parts = isDouble
                 ? fcGateHardwareHtml('left') + fcGateHardwareHtml('right')
                 : fcGateHardwareHtml(side);
             $gate.append('<span class="fc-gate-hw" aria-hidden="true">' + parts + '</span>');
         });
     });
+}
+
+/**
+ * Group b: the side a single gate's hinges are on, from Gate Options > Hinge Position (asked for
+ * Dec 2026: Flat Top, as Glass Pool has it). The saved pick, else the field's default; '' where the
+ * style's fence file has no `gate_hinge_side` field, and the gate's own post side stands.
+ * Not glass's `gate_hinge_position`: the calculator reads that key as a hinge panel on any style,
+ * and a pick stored under it added a panel to a Flat Top run.
+ */
+function fcGateHingeSide(info, custom_fence) {
+    var fieldDef = (info?.settings?.gate?.fields || []).find(function(f) {
+        return f && f.slug === 'gate_hinge_side';
+    });
+    if (!fieldDef) {
+        return '';
+    }
+    var gateRow = (custom_fence || []).filter(function(item) {
+        return item && item.control_key === 'gate';
+    })[0];
+    var stored = (gateRow?.settings?.fields || []).find(function(f) {
+        return f && f.key === 'gate_hinge_side';
+    });
+    var val = String(stored?.val || fcGlassPoolDefaultOptionSlug(fieldDef));
+    return val.includes('right') ? 'right' : val.includes('left') ? 'left' : '';
 }
 
 /**
@@ -5803,6 +5829,14 @@ function fcGateHardwareHtml(side) {
             '</span>' +
         '</span>'
     );
+}
+
+/** Planner Step 3: the section on screen's gate hardware, hinges on its saved Hinge Position. */
+function fcSyncPlannerGateHardware() {
+    var fd = typeof getSelectedFenceData === 'function' ? getSelectedFenceData() : null;
+    var $fc = $(typeof FENCES !== 'undefined' && FENCES.el ? FENCES.el.fencingPanelContainer : '.fencing-panel-container');
+
+    fcRenderGateHardware($fc, fd && fd.data ? fcGateHingeSide(fd.data, fd.info) : '');
 }
 
 /**
@@ -5941,7 +5975,7 @@ function fcSyncPlannerStep3PanelEnds(slug) {
     // Last, so it catches whichever of the four fills above actually ran.
     fcApplyEndLabelParens($fc);
 
-    fcRenderGateHardware($fc);
+    fcSyncPlannerGateHardware();
 
     fcScrollPlannerStep3ToLeftPost(slug);
 }

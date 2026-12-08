@@ -1460,6 +1460,7 @@ function fcSelectPostItem() {
         // Slat Fence: reflect "Type Of Gate" changes on the Step 3 gate label immediately.
         // (Do NOT call update_gate('edit') here; that can re-insert the gate and duplicate it.)
         if (getFormField.attr('name') === 'gate_type') {
+            try { SlatFence.syncGateHingeField(); } catch (err) {}
             try { FENCE.call('refresh_gate_label'); } catch (err) {}
             var fdGt = typeof getSelectedFenceData === 'function' ? getSelectedFenceData() : null;
             if (fdGt && typeof fcSyncGateMinOverallLength === 'function') {
@@ -2660,6 +2661,10 @@ function fencingBtnModal(event) {
                 SlatFence.syncGateModalMaxFenceHeightVisibility();
             }
 
+        } else if (key === 'gate' && typeof SlatFence !== 'undefined' && SlatFence.offersCentreGate(fd.slug)) {
+            // No custom gate block (Premium Perforated): the template's Equal Panels box alone, at full width.
+            var $centreBox = $('<div>').html($('script[data-type="custom-gate"]').text()).find('.fc-gate-modal-centre');
+            $('.custom-gate').html('').append($('<div class="row g-2 mb-2"></div>').append($centreBox.removeClass('col-md-5')));
         }
     }
 
@@ -2719,6 +2724,7 @@ function fencingBtnModal(event) {
     }
 
     if (key === 'gate' && typeof SlatFence !== 'undefined') {
+        SlatFence.syncGateHingeField();
         SlatFence.syncGateModalMaxFenceHeightVisibility();
         if (SlatFence.isMainSlatSlug(getSelectedFenceData()?.slug)) {
             SlatFence.hydrateGateModalMaxFenceHeight();
@@ -3813,6 +3819,11 @@ function fcGateHingeCalculationFix() {
         btnCalculate();
         btnCalculate();
 }
+
+// Group b's Hinge Position moves no panel: the saved pick is redrawn in place, with no recalculation.
+_doc.on('click', '[name="gate_hinge_side"]', function() {
+    fcSyncPlannerGateHardware();
+});
 
 //----------------------------------------------------------------------------------
 

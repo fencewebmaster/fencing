@@ -275,24 +275,40 @@
         return FC_POST_OPT_LABELS[String(slug || '')] || (slug ? String(slug).replace(/-/g, ' ') : '—');
     }
 
+    // The lines of a multi-line value that stand out: 'gate-only', 'no-post' (also "None"), else ''.
+    function summaryLineTone(line) {
+        var trimmed = String(line == null ? '' : line).trim();
+        if (trimmed === 'Gate ONLY') {
+            return 'gate-only';
+        }
+        if (/^No Post/i.test(trimmed) || trimmed === 'None') {
+            return 'no-post';
+        }
+        return '';
+    }
+
     function formatSummaryMultilineHtml(value) {
         return String(value == null ? '' : value)
             .split('\n')
             .map(function(line) {
-                var trimmed = line.trim();
-                if (trimmed === 'Gate ONLY') {
+                var tone = summaryLineTone(line);
+                if (tone) {
                     return (
-                        '<span class="fc-planner-summary-gate-only">' + escapeHtml(line) + '</span>'
-                    );
-                }
-                if (/^No Post/i.test(trimmed) || trimmed === 'None') {
-                    return (
-                        '<span class="fc-planner-summary-no-post">' + escapeHtml(line) + '</span>'
+                        '<span class="fc-planner-summary-' + tone + '">' + escapeHtml(line) + '</span>'
                     );
                 }
                 return formatSummaryInlineHtml(line);
             })
             .join('<br>');
+    }
+
+    // A value with none of the summary's markup, for a reader that prints text: a title's own <br> is a space.
+    function summaryPlainText(value) {
+        return String(value == null ? '' : value)
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(new RegExp('<\\/?(' + FC_SUMMARY_INLINE_TAGS + ')>', 'gi'), '')
+            .replace(/\s+/g, ' ')
+            .trim();
     }
 
     function readTabRow(tabIdx) {
@@ -413,8 +429,10 @@
         var shortCount = parseInt(calc.short_panel?.count, 10) || 0;
         // A glass gate's hinge panel is drawn as a panel: off screen the section read one panel short.
         var hingeCount = parseInt(calc.gate_hinge_panel?.count, 10) || 0;
-        if (longCount > 0 || shortCount > 0) {
-            return longCount + shortCount + hingeCount + barrGateExtraPanelCount(slug, custom_fence, tabRow, calc, tabIdx);
+        // The panel a Barr gate is cut from counts with no fence panel beside it too (Gate ONLY): off screen it had no row.
+        var donorCount = barrGateExtraPanelCount(slug, custom_fence, tabRow, calc, tabIdx);
+        if (longCount > 0 || shortCount > 0 || donorCount > 0) {
+            return longCount + shortCount + hingeCount + donorCount;
         }
 
         var evenCount = parseInt(calc.even_panel?.count, 10) || 0;
@@ -487,8 +505,9 @@
             // Glass draws a panel's spigots ahead of its post, so its left end marks a post only when a raked panel or the gate leads.
             var leftHides =
                 endHidesPost(custom_fence, 'left') && (!isGlass || leftRaked || glassGateLeadsRun(custom_fence, calc));
-            var drawn =
-                (Number.isFinite(n) && n > 0 ? n : 0) + (isGlass ? 0 : 1) + gateCount + (leftRaked ? 1 : 0) + (rightRaked ? 1 : 0);
+            // Barr's panel count holds the panel a custom gate is cut from: not drawn, so no post (off screen it read one over).
+            var drawnPanels = Math.max(0, (Number.isFinite(n) && n > 0 ? n : 0) - barrGateExtraPanelCount(slug, custom_fence, tabRow, calc, tabIdx));
+            var drawn = drawnPanels + (isGlass ? 0 : 1) + gateCount + (leftRaked ? 1 : 0) + (rightRaked ? 1 : 0);
             return Math.max(0, drawn - (leftHides ? 1 : 0) - (endHidesPost(custom_fence, 'right') ? 1 : 0));
         }
 
@@ -1424,6 +1443,41 @@
         }
     }
 
+    // The admin's entry page reads a saved quote with no planner on screen (fence-summary/engine.js): the sections
+    // as data, by count, each value in plain lines that carry the tone the drawer gives them.
+    function buildSummarySections(sectionCount) {
+        var sections = [];
+        for (var tab = 0; tab < sectionCount; tab++) {
+            var section;
+            try {
+                section = buildSectionSummary(tab);
+            } catch (e) {
+                // A saved section this site can no longer read (a style it has dropped) must not hide the others.
+                section = Object.assign(sectionHeaderMeta(tab, sectionStyleSlug(readTabRow(tab)).replace(/_/g, ' ')), {
+                    rows: [{ label: 'Status', value: 'This section could not be read' }]
+                });
+            }
+            sections.push({
+                label: section.sectionLabel,
+                name: summaryPlainText(section.fenceName),
+                rows: section.rows.map(function(row) {
+                    var lines = String(row.value).split('\n').map(function(line) {
+                        return { text: summaryPlainText(line), tone: row.multiline ? summaryLineTone(line) : '' };
+                    });
+                    return {
+                        label: row.label,
+                        lines: lines.filter(function(line) {
+                            return line.text !== '';
+                        }),
+                        warn: !!row.warn
+                    };
+                })
+            });
+        }
+        return sections;
+    }
+
     global.fcEnsurePlannerSummaryButton = ensureSummaryButton;
     global.fcOpenPlannerSummaryModal = openModal;
+    global.fcBuildPlannerSummarySections = buildSummarySections;
 })(typeof window !== 'undefined' ? window : this);

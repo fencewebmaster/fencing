@@ -5281,6 +5281,73 @@ html[data-fc-admin-theme='dark'] .fc-entries-detail-copy.is-copied {
     line-height: 1.45;
 }
 
+/* —— Entry detail: Cart items / Fence Summary tabs —— */
+/* Each pane fills the panel under its head, as the cart body and foot did on their own. */
+.fc-entries-detail-pane {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.fc-entries-detail-pane[hidden] {
+    display: none;
+}
+
+.fc-entries-detail-panel__head--tabs {
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.fc-entries-detail-tabs {
+    flex-shrink: 0;
+}
+
+/* The summary scrolls in its pane, its section labels sticking under the panel head like Planner details. */
+.fc-entries-summary {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding-top: 0;
+}
+
+/* The loading and error blocks are flex boxes, which would show through the hidden attribute. */
+.fc-entries-summary [hidden] {
+    display: none;
+}
+
+/* A value of several lines (a gate's) starts level with its label. */
+.fc-entries-summary .fc-entries-modal__row {
+    align-items: start;
+}
+
+.fc-entries-summary__line {
+    display: block;
+}
+
+.fc-entries-summary__line--gate-only {
+    font-weight: 700;
+}
+
+.fc-entries-summary__line--no-post {
+    font-weight: 600;
+}
+
+.fc-entries-summary__line--no-post,
+.fc-entries-summary__line--warn {
+    color: var(--fc-red, #f70000);
+}
+
+html[data-fc-admin-theme='dark'] .fc-entries-summary__line--no-post,
+html[data-fc-admin-theme='dark'] .fc-entries-summary__line--warn {
+    color: #f87171;
+}
+
+.btn.fc-entries-summary__retry {
+    margin-top: 0.9rem;
+}
+
 .fc-entries-cart-filters {
     display: flex;
     flex-wrap: wrap;

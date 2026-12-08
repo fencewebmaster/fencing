@@ -653,9 +653,10 @@ let ProjectPlan = {
 
         // Group b gate hardware. Group a builds its own .fc-hinges-set higher up in this file, the
         // same split z_fence.js has; without this the plan drew slat/flat-top/barr gates bare while
-        // the planner showed hinges and latch.
+        // the planner showed hinges and latch. Hinges on this section's saved Hinge Position, as the planner draws them.
         if (typeof fcRenderGateHardware === 'function') {
-            fcRenderGateHardware($pp);
+            var hingeStyle = custom_fence_tab[0]?.style;
+            fcRenderGateHardware($pp, fcGateHingeSide(fc_data[normalizeFenceStyleSlug(hingeStyle)], readCustomFenceSegment(tab, hingeStyle)));
         }
 
         var syncTab = tab;
@@ -1066,7 +1067,7 @@ let ProjectPlan = {
 
         if (find_gate.length) {
             placement = find_gate[0]?.settings?.placement;
-            // Slat Centre, as update_gate: the middle of the panels this plan laid.
+            // Centre, as update_gate: the middle of the panels this plan laid.
             var centredPlacement = SlatFence.getCentredGatePlacement(
                 i,
                 find_gate,
