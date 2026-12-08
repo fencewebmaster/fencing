@@ -11081,9 +11081,8 @@ function fcAddressLookup(state) {
         fcAddressClose(state);
         return;
     }
-    var stateField = fcAddressScope(state.input).querySelector('[name="state"]');
-    var hint = stateField && stateField.value ? stateField.value : '';
-    var key = street.toLowerCase().replace(/\s+/g, ' ') + '|' + hint;
+    // The State chosen in the form is not sent: as a hint it filled the whole list with that state's streets.
+    var key = street.toLowerCase().replace(/\s+/g, ' ');
     if (fcAddressCache[key]) {
         fcAddressRender(state, fcAddressCache[key]);
         return;
@@ -11107,7 +11106,7 @@ function fcAddressLookup(state) {
         state.controller = null;
         fcAddressLoading(state, false);
     };
-    fetch('address-lookup?q=' + encodeURIComponent(street) + '&state=' + encodeURIComponent(hint), controller.signal ? { signal: controller.signal } : {})
+    fetch('address-lookup?q=' + encodeURIComponent(street), controller.signal ? { signal: controller.signal } : {})
         .then(function(response) {
             return response.ok ? response.json() : { results: [] };
         })

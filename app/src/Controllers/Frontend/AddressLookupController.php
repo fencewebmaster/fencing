@@ -7,19 +7,18 @@ namespace Fc\Admin\Controllers\Frontend;
 use Fc\Admin\Services\AddressLookupService;
 
 /**
- * Street suggestions for the Address fields (/address-lookup?q=12+hay+st&state=WA), from writable/au.jsonl.
+ * Street suggestions for the Address fields (/address-lookup?q=12+hay+st), from writable/au.jsonl.
  *
- * Session-less: called on every pause in typing. No `state` (nothing picked yet) falls back to the
- * state this site's visitors mostly live in. See AddressLookupService.
+ * Session-less: called on every pause in typing. The state this site's visitors mostly live in ranks
+ * first. The form's own State is not a hint (Dec 2026): sent as `state`, it filled the whole list with
+ * that state's streets, so a State chosen or filled by an earlier pick read as a limit on the search.
+ * See AddressLookupService.
  */
 final class AddressLookupController extends BaseFrontendController
 {
     public function index(): void
     {
-        $state = strtoupper(trim((string) $this->request->query('state', '')));
-        if ($state === '') {
-            $state = AddressLookupService::stateHintForHost((string) ($_SERVER['HTTP_HOST'] ?? ''));
-        }
+        $state = AddressLookupService::stateHintForHost((string) ($_SERVER['HTTP_HOST'] ?? ''));
 
         $results = AddressLookupService::search((string) $this->request->query('q', ''), $state);
 

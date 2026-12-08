@@ -7,7 +7,7 @@ from FC's own copy of **G-NAF**, the national address file, so there is no Googl
 | Piece | Where |
 |---|---|
 | Data file (gitignored, per site, ~70 MB) | `writable/au.jsonl` |
-| Search | `AddressLookupService::search()`, served as `GET address-lookup?q=…&state=…` |
+| Search | `AddressLookupService::search()`, served as `GET address-lookup?q=…` |
 | Field behaviour | `fcAddress*` in `public/assets/js/frontend/core/functions.js` |
 | Build | `build/address/build.php` (this folder) |
 
