@@ -5348,7 +5348,7 @@ function fcValidateOverallLengthMm(opts) {
     var val = parseInt(raw, 10);
     var fcGateOnlyPlaceholderMm = 9999;
     var fdVal = typeof getSelectedFenceData === 'function' ? getSelectedFenceData() : null;
-    // A style's own maximum comes first: main Slat's stated 90 m, and 3 m for one Slat Infill opening.
+    // A style's own maximum comes first: main Slat's stated 90 m, and 5.8 m for one Slat Infill opening.
     var styleMax =
         fdVal && typeof SlatFence !== 'undefined' && typeof SlatFence.getOverallMaxMm === 'function'
             ? SlatFence.getOverallMaxMm(fdVal.slug)

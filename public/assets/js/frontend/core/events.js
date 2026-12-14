@@ -1125,7 +1125,7 @@ function fencingQtyPlus() {
         max = parseInt(input.attr('data-max')),
         val = input.val();
 
-    // Step 2's box stops at the style's own maximum (one Slat Infill opening's 3,000), not the planner-wide one.
+    // Step 2's box stops at the style's own maximum (one Slat Infill opening's 5,800), not the planner-wide one.
     if (input.hasClass('measurement-box-number') && typeof fcValidateOverallLengthMm === 'function') {
         var styleMax = fcValidateOverallLengthMm({ el: input[0] }).max;
         if (Number.isFinite(styleMax)) {

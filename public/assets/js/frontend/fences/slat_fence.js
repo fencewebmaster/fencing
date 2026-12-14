@@ -5330,7 +5330,7 @@ SlatFence = {
                 }
 
                 if (!isGate) {
-                    self.syncPanelCentreRail(panelEl);
+                    self.syncPanelCentreRail(panelEl, info?.slug);
                 }
             });
 
@@ -5825,24 +5825,29 @@ SlatFence = {
         }
     },
 
-    /** A panel or Infill opening the cart bills a centre support rail for gets it drawn down its middle. */
-    syncPanelCentreRail: function(panelEl) {
+    /** A panel or Infill opening the cart bills a centre support rail for gets it drawn, spaced evenly across its width. */
+    syncPanelCentreRail: function(panelEl, fenceSlug) {
         var scale = parseFloat(FENCE.get('item', 'base_margin')) || 0.1;
         var widthMm = Math.round((parseFloat(panelEl.getAttribute('data-width')) || 0) / scale);
         if (!widthMm) {
             widthMm = parseInt(String(panelEl.querySelector('.fc-panel-size')?.textContent || '').replace(/[^0-9]/g, ''), 10) || 0;
         }
-        var wants = panelEl.classList.contains('panel-item') && widthMm >= this.centreRailMinPanelMm;
+        var wants = panelEl.classList.contains('panel-item') ? this.centreRailsForWidth(fenceSlug, widthMm) : 0;
 
-        var rail = panelEl.querySelector(':scope > .fc-slat-csr');
-        if (wants && !rail) {
-            rail = document.createElement('span');
+        var rails = Array.from(panelEl.querySelectorAll(':scope > .fc-slat-csr'));
+        while (rails.length > wants) {
+            rails.pop().remove();
+        }
+        while (rails.length < wants) {
+            var rail = document.createElement('span');
             rail.className = 'fc-slat-csr';
             rail.setAttribute('aria-hidden', 'true');
             panelEl.appendChild(rail);
-        } else if (!wants && rail) {
-            rail.remove();
+            rails.push(rail);
         }
+        rails.forEach(function(el, i) {
+            el.style.left = ((i + 1) * 100) / (wants + 1) + '%';
+        });
     },
 
     //----------------------------------------------------------------------------------
@@ -6386,9 +6391,20 @@ SlatFence = {
     // Width that takes a centre support rail; the cart and the Step 3 drawing both read it.
     centreRailMinPanelMm: 2000,
 
+    // A Slat Infill opening this wide takes a second rail, as GO's CTS order form has it.
+    centreRailTwoMinOpeningMm: 4000,
+
+    // Rails one panel or opening of this width takes.
+    centreRailsForWidth: function(fenceSlug, widthMm) {
+        if (!(widthMm >= this.centreRailMinPanelMm)) {
+            return 0;
+        }
+        return fenceSlug === 'slat_fence_infill' && widthMm >= this.centreRailTwoMinOpeningMm ? 2 : 1;
+    },
+
     /**
-     * Centre support rail (products.csv `centre_support_rail`), CTS by the metre since Nov 2026: a rail the panel's height per
-     * panel or opening ≥ 2000 mm, metres rounded up once per job. Slat gates take none (requested Nov 2026).
+     * Centre support rail (products.csv `centre_support_rail`), CTS by the metre since Nov 2026: rails the panel's height,
+     * as many a panel or opening as centreRailsForWidth() gives, metres rounded up once per job. Slat gates take none (requested Nov 2026).
      */
     getCentreSupportRailCartQty: function(context, calc) {
         var fenceSlug = context?.tabInfo?.[0]?.fence || '';
@@ -6423,16 +6439,17 @@ SlatFence = {
         return this.slatInfillEffectivePanelCount(context, calc) || parseInt(calc?.long_panel?.count, 10) || 0;
     },
 
-    // Panels or Infill openings 2000mm+ wide that take a centre support rail. Storage passes Infill's count and width, no calc.
+    // Centre support rails the section's panels or Infill openings take. Storage passes Infill's count and width, no calc.
     slatCentreRailPanelCount: function(fenceSlug, calc, infillCount, infillWidthMm) {
+        var self = this;
         var panelMinMm = this.centreRailMinPanelMm;
         var qty = 0;
 
         var addWidePanels = function(widthMm, count) {
             var w = parseInt(widthMm, 10);
             var n = parseInt(count, 10) || 0;
-            if (Number.isFinite(w) && w >= panelMinMm && n > 0) {
-                qty += n;
+            if (Number.isFinite(w) && n > 0) {
+                qty += n * self.centreRailsForWidth(fenceSlug, w);
             }
         };
 
