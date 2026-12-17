@@ -60,6 +60,29 @@ final class MissingSkuScanService
     }
 
     /**
+     * Replaces the proposals with the file at $path, a settings import's copy of another site's. Every
+     * row kept names a product and a colour, or its proposal would have no field to belong to.
+     *
+     * @return array{ok:bool,total?:int,error?:string}
+     */
+    public static function importCsv(string $path): array
+    {
+        $rows = array_values(array_filter(
+            self::readRows($path),
+            static fn (array $row): bool => trim((string) ($row['SLUG'] ?? '')) !== '' && trim((string) ($row['COLUMN'] ?? '')) !== ''
+        ));
+        if ($rows === []) {
+            return ['ok' => false, 'error' => 'CSV must contain at least one row with a SLUG and a COLUMN.'];
+        }
+        // Dropped before the write, as in addProposals().
+        self::$cache = null;
+
+        return self::write($rows)
+            ? ['ok' => true, 'total' => count($rows)]
+            : ['ok' => false, 'error' => 'Could not write missing-products.csv.'];
+    }
+
+    /**
      * Records leads a Deep Scan run produced, so its picks reach the Fill button the same way a
      * catalogue scan's do instead of being selected one field at a time.
      *
@@ -300,11 +323,12 @@ final class MissingSkuScanService
     }
 
     /**
+     * @param string|null $path the proposals' own file when null
      * @return list<array<string, string>>
      */
-    private static function readRows(): array
+    private static function readRows(?string $path = null): array
     {
-        $path = self::csvPath();
+        $path ??= self::csvPath();
         if (!is_readable($path)) {
             return [];
         }

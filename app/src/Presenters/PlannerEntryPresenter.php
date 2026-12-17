@@ -92,6 +92,7 @@ final class PlannerEntryPresenter
             'device',
             'user_agent',
             'quote_load_count',
+            'webhook_sent_at',
             'created_at',
             'updated_at',
             'trashed_at',

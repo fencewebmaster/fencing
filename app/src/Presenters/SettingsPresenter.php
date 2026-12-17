@@ -6,10 +6,13 @@ namespace Fc\Admin\Presenters;
 
 use Fc\Admin\Helpers\ColorHelper;
 use Fc\Admin\Helpers\FormatHelper;
+use Fc\Admin\Models\SystemProductModel;
 use Fc\Admin\Services\AppVersionService;
 use Fc\Admin\Services\AuthService;
 use Fc\Admin\Services\MinifyService;
 use Fc\Admin\Services\PermissionService;
+use Fc\Admin\Services\SettingsBackupService;
+use Fc\Admin\Services\SettingsTransferService;
 use Fc\Admin\Services\SiteHealthService;
 use Fc\Admin\Services\SiteRegistryService;
 use Fc\Admin\Settings\BrandingSettings;
@@ -102,6 +105,8 @@ final class SettingsPresenter
         $seoPayload = SeoSettings::apiPayload();
         $seo = $seoPayload['seo'];
         $seoContext = self::seoContext($appBase, $branding);
+        $navGroups = self::navGroups($initialTab, $siteHealth);
+        $transferParts = self::transferParts($navGroups);
 
         $bootstrap = [
             'activeTab' => $initialTab,
@@ -148,6 +153,9 @@ final class SettingsPresenter
             'minify' => $minifyStatus['minify'],
             'minifyDefaults' => MinifySettings::defaults(),
             'minifyTool' => $minifyStatus['tool'],
+            'transferParts' => $transferParts,
+            'transferMaxBytes' => SettingsTransferService::uploadLimit(),
+            'transferBackups' => SettingsBackupService::all(),
             'csrf' => AuthService::csrfToken(),
         ];
 
@@ -271,7 +279,6 @@ final class SettingsPresenter
         }
 
         $showPreview = self::showPreview($initialTab);
-        $navGroups = self::navGroups($initialTab, $siteHealth);
         $integrationSites = self::integrationSites($integrationsData);
 
         return [
@@ -342,6 +349,8 @@ final class SettingsPresenter
             'seo_twitter_card_choices' => $seoPayload['twitterCardChoices'],
             'seo_title_limit' => SeoSettings::TITLE_LIMIT,
             'seo_description_limit' => SeoSettings::DESCRIPTION_LIMIT,
+            'transfer_groups' => self::transferGroups($transferParts),
+            'io_menu_hidden' => $initialTab === 'import-export',
             'console' => $console,
             'minify' => $minifyStatus,
             'site_health_enabled' => $siteHealth,
@@ -358,6 +367,7 @@ final class SettingsPresenter
                 'addresses' => $initialTab === 'addresses' ? '' : 'hidden ',
                 'project_plan' => $initialTab === 'project-plan' ? '' : 'hidden ',
                 'seo' => $initialTab === 'seo' ? '' : 'hidden ',
+                'import_export' => $initialTab === 'import-export' ? '' : 'hidden ',
                 'console' => $initialTab === 'console' ? '' : 'hidden ',
                 'minify' => $initialTab === 'minify' ? '' : 'hidden ',
                 'site_health' => $initialTab === 'site-health' ? '' : 'hidden ',
@@ -405,6 +415,7 @@ final class SettingsPresenter
                 'integration'  => ['Integration', 'fa-plug', 'API keys, the planner webhook, custom code and per-site tracking IDs.'],
                 'addresses'    => ['Addresses', 'fa-map-location-dot', 'The address book behind the planner\'s Address suggestions: what it holds, and export or import it.'],
                 'seo'          => ['SEO', 'fa-magnifying-glass-chart', 'How the planner appears in search results and when shared.'],
+                'import-export' => ['Import / Export', 'fa-right-left', 'Save the settings and data you choose to one file, bring them in from one, or go back to a backup.'],
             ],
             'Developer' => [
                 'console'      => ['Console', 'fa-terminal', 'Debug mode and the admin command console.'],
@@ -457,6 +468,82 @@ final class SettingsPresenter
         }
 
         return $first ?? ['label' => 'Settings', 'description' => ''];
+    }
+
+    /**
+     * SettingsTransferService::parts() as the Import / Export tab shows them: the group each is listed
+     * under, the icon of its tab (or of its page in the sidebar) and a line on what it holds; `empty`
+     * marks one this site has nothing for yet. import-export-tab.js lists a chosen file by them too.
+     *
+     * @param list<array{label:string, items:list<array<string, mixed>>}> $navGroups
+     * @return list<array{id:string, label:string, group:string, icon:string, hint:string, empty:bool, section:string, keys:list<string>, noun:string, can_export:bool, can_import:bool}>
+     */
+    private static function transferParts(array $navGroups): array
+    {
+        $icons = [
+            'fence-styles' => 'fa-swatchbook',
+            'system-products' => 'fa-boxes-stacked',
+            'store-products' => 'fa-store',
+            'product-skus' => 'fa-tags',
+            'media-library' => 'fa-images',
+            'planner-entries' => 'fa-clipboard-list',
+            'group-permissions' => 'fa-user-shield',
+        ] + array_column(array_merge(...array_column($navGroups, 'items')), 'icon', 'id');
+
+        $hints = [
+            'theme' => 'Brand and admin colours',
+            'branding' => 'App name, tagline, logo and fonts',
+            'fence-colors' => 'Names, SKU codes and swatches',
+            'catalog' => 'Product Lookup layout and filters',
+            'project-plan' => 'Extra items, Stock & Delivery',
+            'system' => 'Dates, dashboard and entries',
+            'integration' => 'API keys, webhooks, tracking IDs',
+            'seo' => 'Titles, descriptions and sharing',
+            'console' => 'Debug mode',
+            'minify' => 'Which minified copies are served',
+            // Store Products is the System model's file: inverted on purpose.
+            'store-products' => implode(' and ', array_filter(
+                ['GO', 'JG'],
+                static fn (string $source): bool => is_file(SystemProductModel::csvPath($source))
+            )),
+            // Not a count: it would open the database on every visit to Settings.
+            'planner-entries' => 'Quotes with customers\' details',
+            'group-permissions' => 'What each role can open and edit',
+        ];
+
+        return array_map(static function (array $part) use ($icons, $hints): array {
+            $count = SettingsTransferService::count($part['id']);
+            $hint = $count > 0
+                ? number_format($count) . ' ' . $part['noun'] . ($count === 1 ? '' : 's')
+                : (string) ($hints[$part['id']] ?? '');
+
+            return $part + [
+                'group' => $part['section'] === 'settings' ? 'Settings' : 'Data',
+                'icon' => (string) ($icons[$part['id']] ?? 'fa-gear'),
+                'hint' => $hint !== '' ? $hint : 'Nothing on this site yet',
+                'empty' => $hint === '',
+            ];
+        }, SettingsTransferService::parts());
+    }
+
+    /**
+     * The Export card's tick list: only what this admin may export. The settings groups start ticked,
+     * the data does not: it makes a large file, with customers' details in it.
+     *
+     * @param list<array<string, mixed>> $parts transferParts()
+     * @return list<array{label:string, items:list<array<string, mixed>>}>
+     */
+    private static function transferGroups(array $parts): array
+    {
+        $groups = [];
+        foreach ($parts as $part) {
+            if ($part['can_export']) {
+                $groups[$part['group']] ??= ['label' => $part['group'], 'items' => []];
+                $groups[$part['group']]['items'][] = $part + ['checked' => $part['section'] === 'settings'];
+            }
+        }
+
+        return array_values($groups);
     }
 
     /**

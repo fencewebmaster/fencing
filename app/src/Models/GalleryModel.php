@@ -119,27 +119,18 @@ final class GalleryModel
      */
     public static function countUploadedFiles(): int
     {
-        if (!is_dir(self::uploadDir())) {
-            return 0;
-        }
+        return count(self::uploadedFiles());
+    }
 
+    /** @return list<string> the library's file names, without listItems()'s per-file cost */
+    public static function uploadedFiles(): array
+    {
         $dir = self::uploadDir();
-        $files = scandir($dir);
-        if ($files === false) {
-            return 0;
-        }
 
-        $count = 0;
-        foreach ($files as $file) {
-            if ($file === '.' || $file === '..') {
-                continue;
-            }
-            if (is_file($dir . DIRECTORY_SEPARATOR . $file) && self::isAllowedFile($file)) {
-                $count++;
-            }
-        }
-
-        return $count;
+        return array_values(array_filter(
+            is_dir($dir) ? (scandir($dir) ?: []) : [],
+            static fn (string $file): bool => self::isAllowedFile($file) && is_file($dir . DIRECTORY_SEPARATOR . $file)
+        ));
     }
 
     /** @return array{list:bool,upload:bool,delete:bool} */

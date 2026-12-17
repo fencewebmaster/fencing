@@ -12,7 +12,6 @@ use Fc\Admin\Models\FenceStyleModel;
 use Fc\Admin\Presenters\FenceStylePresenter;
 use Fc\Admin\Services\BackupService;
 use Fc\Admin\Services\FenceAccessoryService;
-use Fc\Admin\Services\FenceFileService;
 use Fc\Admin\Services\FenceStyleMaintenanceService;
 
 final class FenceStylesController extends BaseApiController
@@ -273,47 +272,7 @@ final class FenceStylesController extends BaseApiController
             return;
         }
 
-        $catalog = FenceStyleModel::catalog();
-        $updated = 0;
-        $created = 0;
-        $failed = [];
-
-        foreach ($styles as $entry) {
-            if (!is_array($entry)) {
-                $failed[] = '';
-                continue;
-            }
-
-            $slug = trim((string) ($entry['slug'] ?? ''));
-            $config = isset($entry['config']) && is_array($entry['config']) ? $entry['config'] : null;
-
-            if ($slug === '' || $config === null || trim((string) ($config['title'] ?? '')) === '') {
-                $failed[] = $slug;
-                continue;
-            }
-
-            $filePath = $catalog['fileSlugMap'][$slug] ?? '';
-
-            if ($filePath !== '') {
-                $result = FenceStyleMaintenanceService::save($filePath, $slug, $config, 'import');
-                if (!empty($result['ok'])) {
-                    $updated++;
-                } else {
-                    $failed[] = $slug;
-                }
-                continue;
-            }
-
-            // Slug has no writable/fences/*.php file yet — create one instead of failing,
-            // so importing a backup/export into an empty or partial catalog can bootstrap it.
-            $result = FenceFileService::createFile($slug, $config);
-            if (!empty($result['ok'])) {
-                $created++;
-                $catalog['fileSlugMap'][$slug] = (string) $result['filePath'];
-            } else {
-                $failed[] = $slug;
-            }
-        }
+        ['updated' => $updated, 'created' => $created, 'failed' => $failed] = FenceStyleMaintenanceService::importStyles($styles);
 
         $ok = $failed === [];
         if (!$ok) {

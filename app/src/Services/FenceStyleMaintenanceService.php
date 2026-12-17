@@ -24,6 +24,11 @@ final class FenceStyleMaintenanceService
     /** A style file's name as a backup carries it: a plain name, so a restore never writes outside writable/fences. */
     private const STYLE_FILE_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9 ._-]*\.php$/';
 
+    private const NOT_STYLES = 'That copy does not hold fence style files PHP can read. Nothing was changed.';
+
+    /** Fence files are PHP, with a style's slug and setting names written in as they are: an import takes plain ones only. */
+    private const IMPORT_NAME_PATTERN = '/^[A-Za-z0-9_-]+\z/';
+
     /**
      * The copy taken before this request's first change.
      *
@@ -54,6 +59,66 @@ final class FenceStyleMaintenanceService
             'message' => 'Fence style saved.',
             'fileType' => $result['fileType'] ?? '',
         ];
+    }
+
+    /**
+     * Saves the styles an import file holds, in exportEntries()' shape, each with one backup of
+     * them all taken first. A style this site has is rewritten, one it lacks gets a file of its
+     * own, and a style the file does not name is left as it is.
+     *
+     * @param array<mixed> $styles
+     * @return array{updated:int,created:int,failed:list<string>} `failed` holds the slugs that were not saved
+     */
+    public static function importStyles(array $styles): array
+    {
+        $catalog = FenceStyleModel::catalog();
+        $updated = 0;
+        $created = 0;
+        $failed = [];
+
+        foreach ($styles as $entry) {
+            if (!is_array($entry)) {
+                $failed[] = '';
+                continue;
+            }
+
+            $slug = trim((string) ($entry['slug'] ?? ''));
+            $config = isset($entry['config']) && is_array($entry['config']) ? $entry['config'] : null;
+
+            if (
+                $slug === '' || $config === null || trim((string) ($config['title'] ?? '')) === ''
+                || preg_grep(self::IMPORT_NAME_PATTERN, [$slug, ...array_map('strval', array_keys($config))], PREG_GREP_INVERT) !== []
+            ) {
+                $failed[] = $slug;
+                continue;
+            }
+
+            $filePath = $catalog['fileSlugMap'][$slug] ?? '';
+
+            if ($filePath !== '') {
+                $result = self::save($filePath, $slug, $config, 'import');
+                if (!empty($result['ok'])) {
+                    $updated++;
+                    ImportJournalService::note('fence-styles', [], [basename($filePath) => (string) sha1_file($filePath)]);
+                } else {
+                    $failed[] = $slug;
+                }
+                continue;
+            }
+
+            // Slug has no writable/fences/*.php file yet — create one instead of failing,
+            // so importing a backup/export into an empty or partial catalog can bootstrap it.
+            $result = FenceFileService::createFile($slug, $config);
+            if (!empty($result['ok'])) {
+                $created++;
+                $catalog['fileSlugMap'][$slug] = (string) $result['filePath'];
+                ImportJournalService::note('fence-styles', [basename($result['filePath']) => (string) sha1_file($result['filePath'])]);
+            } else {
+                $failed[] = $slug;
+            }
+        }
+
+        return ['updated' => $updated, 'created' => $created, 'failed' => $failed];
     }
 
     /** writable/fences, where every style's file lives. */
@@ -130,30 +195,91 @@ final class FenceStyleMaintenanceService
             return $fail('That backup is no longer in the folder.', 404);
         }
 
-        // The planner loads every fence file, so a copy cut short or a stray file would stop it: each one must parse.
         $files = self::unbundle((string) @file_get_contents($copy));
-        foreach ($files ?? [] as $code) {
-            if (!self::parses($code)) {
-                $files = null;
-                break;
-            }
-        }
-        if ($files === null) {
-            return $fail('That copy does not hold fence style files PHP can read. Nothing was changed.', 400);
+        if ($files === null || !self::allParse($files)) {
+            return $fail(self::NOT_STYLES, 400);
         }
 
         $changed = array_diff_assoc($files, self::styleFiles());
         if ($changed === []) {
             return ['ok' => true, 'restored' => false, 'file' => $name];
         }
+        $failed = self::putInPlace($changed, self::BACKUP_BUCKET);
 
-        // Every file is written beside the backup first: a restore cut short changes no style, and leaves no stray .php among them.
+        return $failed === '' ? ['ok' => true, 'restored' => true, 'file' => $name] : $fail($failed, 500);
+    }
+
+    /**
+     * restoreBackup() for Settings → Import / Export, whose backups carry the same files among much else. It
+     * also takes out the style files an import has added since, as nobody could from the page: those still as
+     * the import left them.
+     *
+     * @param array<mixed> $held filesForBackup()'s answer when the backup was made
+     * @param array<array-key, array{added:bool,state:string}> $written ImportJournalService::since()
+     * @return array{ok:bool,count?:int,removed?:int,error?:string}
+     */
+    public static function restoreFiles(array $held, array $written): array
+    {
+        $files = self::heldFiles($held);
+        if ($files === null || !self::allParse($files)) {
+            return ['ok' => false, 'error' => self::NOT_STYLES];
+        }
+
+        $live = self::styleFiles();
+        $changed = array_diff_assoc($files, $live);
+        $failed = self::putInPlace($changed, SettingsBackupService::BUCKET);
+        if ($failed !== '') {
+            return ['ok' => false, 'error' => $failed];
+        }
+        $states = array_map('sha1', $changed);
+        ImportJournalService::note('fence-styles', array_diff_key($states, $live), array_intersect_key($states, $live));
+
+        $removed = 0;
+        foreach (array_diff_key($live, $files) as $file => $code) {
+            $path = self::fencesDir() . DIRECTORY_SEPARATOR . $file;
+            if (($written[$file]['added'] ?? false) && $written[$file]['state'] === sha1($code) && @unlink($path)) {
+                $removed++;
+                if (function_exists('opcache_invalidate')) {
+                    opcache_invalidate($path, true);
+                }
+            }
+        }
+
+        return ['ok' => true, 'count' => count($files), 'removed' => $removed];
+    }
+
+    /**
+     * True when every one is a fence file PHP can load. The planner loads them all, so a copy cut short or a
+     * stray file would stop it.
+     *
+     * @param array<string, string> $files
+     */
+    private static function allParse(array $files): bool
+    {
+        foreach ($files as $code) {
+            if (!self::parses($code)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Writes style files over the ones there. Each is written in the backups folder first: a restore cut
+     * short changes no style, and leaves no stray .php among them.
+     *
+     * @param array<string, string> $files name => source
+     * @return string why they could not be, '' when they were
+     */
+    private static function putInPlace(array $files, string $bucket): string
+    {
         $dir = self::fencesDir();
         $staged = [];
         $failed = '';
-        foreach ($changed as $file => $code) {
+        foreach ($files as $file => $code) {
             $target = $dir . DIRECTORY_SEPARATOR . $file;
-            $tmp = $copy . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
+            $tmp = BackupService::tmpPath($bucket);
             $staged[$target] = $tmp;
             if (
                 !is_writable($dir)
@@ -179,7 +305,7 @@ final class FenceStyleMaintenanceService
         }
         clearstatcache();
 
-        return $failed === '' ? ['ok' => true, 'restored' => true, 'file' => $name] : $fail($failed, 500);
+        return $failed;
     }
 
     /**
@@ -225,26 +351,35 @@ final class FenceStyleMaintenanceService
      */
     private static function bundle(array $files): string
     {
-        // JSON takes UTF-8 only: a file that is not is carried as base64, to come back byte for byte.
-        $files = array_map(
-            static fn (string $code): string|array => preg_match('//u', $code) === 1 ? $code : ['base64' => base64_encode($code)],
-            $files
-        );
-
         // A value JSON cannot carry costs that value in `styles`, never the copy: `files` is what Restore needs.
         return (string) json_encode(
-            ['type' => self::BACKUP_TYPE, 'version' => 1, 'styles' => self::exportEntries(), 'files' => $files],
+            ['type' => self::BACKUP_TYPE, 'version' => 1, 'styles' => self::exportEntries(), 'files' => self::filesForBackup($files)],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR
         );
     }
 
     /**
+     * Every style file as a backup's JSON carries it. JSON takes UTF-8 only: a file that is not goes as
+     * base64, to come back byte for byte.
+     *
+     * @param array<string, string>|null $files styleFiles(), when the caller has read them already
+     * @return array<string, string|array{base64:string}>
+     */
+    public static function filesForBackup(?array $files = null): array
+    {
+        return array_map(
+            static fn (string $code): string|array => preg_match('//u', $code) === 1 ? $code : ['base64' => base64_encode($code)],
+            $files ?? self::styleFiles()
+        );
+    }
+
+    /**
      * Every style in the shape of FenceStylesController::bulkExportStyles(): edit in pairs, Import
-     * Fence Styles reads both.
+     * Fence Styles reads both. A settings export carries them in this shape too.
      *
      * @return list<array{slug:string,title:string,config:array<string,mixed>}>
      */
-    private static function exportEntries(): array
+    public static function exportEntries(): array
     {
         try {
             $fences = FenceStyleModel::catalog()['fences'];
@@ -273,10 +408,18 @@ final class FenceStyleMaintenanceService
     {
         $data = json_decode($json, true);
         $held = is_array($data) && ($data['type'] ?? '') === self::BACKUP_TYPE ? ($data['files'] ?? null) : null;
-        if (!is_array($held) || $held === []) {
-            return null;
-        }
 
+        return is_array($held) && $held !== [] ? self::heldFiles($held) : null;
+    }
+
+    /**
+     * filesForBackup() back to name => bytes; null when one could not sit in writable/fences.
+     *
+     * @param array<mixed> $held
+     * @return array<string, string>|null
+     */
+    private static function heldFiles(array $held): ?array
+    {
         $files = [];
         foreach ($held as $name => $code) {
             if (is_array($code)) {

@@ -101,24 +101,9 @@ final class GalleryMaintenanceService
         }
 
         $original = GalleryModel::sanitizeFilename((string) ($file['name'] ?? 'file'));
-        if (GalleryModel::isReservedWindowsName($original)) {
-            return ['ok' => false, 'error' => 'File name is not allowed.'];
-        }
-        if (!GalleryModel::isAllowedFile($original)) {
-            return ['ok' => false, 'error' => 'File type not allowed. Use JPG, PNG, GIF, WebP, or SVG.'];
-        }
-
-        $detected = '';
-        if (function_exists('finfo_open')) {
-            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-            if ($finfo) {
-                $detected = (string) finfo_file($finfo, $tmp);
-                finfo_close($finfo);
-            }
-        }
-
-        if ($detected === '' || !in_array($detected, GalleryModel::allowedMimeTypes(), true)) {
-            return ['ok' => false, 'error' => 'Invalid image file.'];
+        $refused = self::refusal($original, $tmp);
+        if ($refused !== '') {
+            return ['ok' => false, 'error' => $refused];
         }
 
         $dir = GalleryModel::uploadDir();
@@ -144,6 +129,98 @@ final class GalleryMaintenanceService
             'item' => GalleryModel::fileMeta($filename, $dest),
             'message' => 'File uploaded.',
         ];
+    }
+
+    /**
+     * Puts one picture from a settings import into the library, checked as an upload is. It keeps its
+     * name and replaces a picture that has it, where an upload would be renamed: Branding, the fence
+     * styles and the project plan point to their pictures by name.
+     *
+     * @return array{ok:bool,error?:string}
+     */
+    public static function importPicture(string $name, string $data): array
+    {
+        if (!GalleryModel::ensureUploadDir()) {
+            return ['ok' => false, 'error' => 'Could not create or write to uploads directory.'];
+        }
+        if (GalleryModel::sanitizeFilename($name) !== $name) {
+            return ['ok' => false, 'error' => 'File name is not allowed.'];
+        }
+        if ($data === '') {
+            return ['ok' => false, 'error' => 'This file is empty.'];
+        }
+        if (strlen($data) > self::MAX_UPLOAD_BYTES) {
+            return ['ok' => false, 'error' => 'This file is over the Media Library\'s ' . FormatHelper::bytes(self::MAX_UPLOAD_BYTES) . ' limit.'];
+        }
+
+        $dest = GalleryModel::uploadDir() . DIRECTORY_SEPARATOR . $name;
+        $exists = is_file($dest);
+        // The same picture is left as it is, so its date and the browsers' copies of it stay good.
+        if ($exists && filesize($dest) === strlen($data) && file_get_contents($dest) === $data) {
+            return ['ok' => true];
+        }
+        if (!$exists && GalleryModel::countUploadedFiles() >= self::MAX_FILE_COUNT) {
+            return ['ok' => false, 'error' => 'Media library is full.'];
+        }
+
+        // Written beside it and checked there, then moved over it in one step.
+        $tmp = GalleryModel::uploadDir() . DIRECTORY_SEPARATOR . '.import-' . bin2hex(random_bytes(6)) . '.tmp';
+        $refused = @file_put_contents($tmp, $data) === strlen($data) ? self::refusal($name, $tmp) : 'Could not save the file.';
+        if ($refused === '') {
+            $state = [$name => sha1($data)];
+            ImportJournalService::note('media-library', $exists ? [] : $state, $exists ? $state : []);
+            $refused = @rename($tmp, $dest) ? '' : 'Could not save the file.';
+        }
+        if ($refused !== '') {
+            @unlink($tmp);
+
+            return ['ok' => false, 'error' => $refused];
+        }
+        @chmod($dest, 0644);
+
+        return ['ok' => true];
+    }
+
+    /**
+     * Takes out the pictures an import added, for a restore to before it: those still as the import left
+     * them.
+     *
+     * @param array<array-key, string> $states file name => the sha1 the import left it with
+     * @return int how many went
+     */
+    public static function removeAdded(array $states): int
+    {
+        $removed = 0;
+        foreach ($states as $name => $state) {
+            $path = GalleryModel::uploadDir() . DIRECTORY_SEPARATOR . $name;
+            if (is_file($path) && sha1_file($path) === $state) {
+                $removed += (int) self::delete('public/assets/uploads/' . $name)['ok'];
+            }
+        }
+
+        return $removed;
+    }
+
+    /** Why the file at $path cannot go into the library under $name; '' when it can. */
+    private static function refusal(string $name, string $path): string
+    {
+        if (GalleryModel::isReservedWindowsName($name)) {
+            return 'File name is not allowed.';
+        }
+        if (!GalleryModel::isAllowedFile($name)) {
+            return 'File type not allowed. Use JPG, PNG, GIF, WebP, or SVG.';
+        }
+
+        $detected = '';
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $detected = (string) finfo_file($finfo, $path);
+                finfo_close($finfo);
+            }
+        }
+
+        return $detected === '' || !in_array($detected, GalleryModel::allowedMimeTypes(), true) ? 'Invalid image file.' : '';
     }
 
     /** @return array{ok:bool,message?:string,error?:string} */

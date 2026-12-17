@@ -539,126 +539,21 @@ final class ProductsController extends BaseApiController
             return;
         }
 
-        $handle = fopen($tmp, 'rb');
-        if ($handle === false) {
-            http_response_code(400);
+        $result = StoreProductMaintenanceService::importCsv($tmp);
+        if (!$result['ok']) {
+            http_response_code($result['status'] ?? 400);
             echo json_encode([
                 'ok' => false,
-                'error' => 'Unable to read the uploaded CSV.',
+                'error' => $result['error'] ?? 'Unable to import the CSV.',
             ], JSON_UNESCAPED_UNICODE);
             return;
         }
-
-        $header = fgetcsv($handle);
-        $rowCount = 0;
-        $hasSlug = false;
-        if (is_array($header)) {
-            while (($row = fgetcsv($handle)) !== false) {
-                if (!is_array($row) || $row === [null]) {
-                    continue;
-                }
-                $slug = trim((string) ($row[0] ?? ''));
-                if ($slug === '') {
-                    continue;
-                }
-                $rowCount++;
-                $hasSlug = true;
-            }
-        }
-        fclose($handle);
-
-        $normalizedHeader = is_array($header)
-            ? array_map(static fn($col): string => trim((string) $col), $header)
-            : [];
-        if ($normalizedHeader !== [] && isset($normalizedHeader[0])) {
-            $normalizedHeader[0] = preg_replace('/^\xEF\xBB\xBF/', '', $normalizedHeader[0]) ?? $normalizedHeader[0];
-        }
-
-        $required = ['SLUG', 'PRODUCT', 'DESCRIPTION', 'SUPPLIER', 'STYLE'];
-        $missing = [];
-        foreach ($required as $column) {
-            if (!in_array($column, $normalizedHeader, true)) {
-                $missing[] = $column;
-            }
-        }
-        if ($missing !== []) {
-            http_response_code(400);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'CSV header must include: ' . implode(', ', $required) . '.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        if ($rowCount < 1 || !$hasSlug) {
-            http_response_code(400);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'CSV must contain at least one product row with a SLUG.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $filename = 'products.csv';
-        $dataDir = FC_ROOT . DIRECTORY_SEPARATOR . 'writable';
-        if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true) && !is_dir($dataDir)) {
-            http_response_code(500);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'Unable to access the data directory.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $final = StoreProductModel::csvPath();
-        $tmpDest = $dataDir . DIRECTORY_SEPARATOR . '.products-import-' . getmypid() . '-' . bin2hex(random_bytes(4)) . '.csv';
-        if (!@move_uploaded_file($tmp, $tmpDest)) {
-            if (!@copy($tmp, $tmpDest)) {
-                http_response_code(500);
-                echo json_encode([
-                    'ok' => false,
-                    'error' => 'Unable to store the uploaded CSV.',
-                ], JSON_UNESCAPED_UNICODE);
-                return;
-            }
-            @unlink($tmp);
-        }
-
-        // An import replaces every row, so the file it replaces goes to the backups folder first.
-        StoreProductMaintenanceService::backup('import');
-
-        $backup = $final . '.backup';
-        @unlink($backup);
-        $hadFinal = is_file($final);
-        if ($hadFinal && !@rename($final, $backup)) {
-            @unlink($tmpDest);
-            http_response_code(500);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'Unable to prepare the existing products.csv for replacement.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        if (!@rename($tmpDest, $final)) {
-            if ($hadFinal && is_file($backup)) {
-                @rename($backup, $final);
-            }
-            @unlink($tmpDest);
-            http_response_code(500);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'Unable to replace products.csv.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        @unlink($backup);
-
-        StoreProductMaintenanceService::invalidateCache();
 
         echo json_encode([
             'ok' => true,
-            'message' => 'Imported ' . number_format($rowCount) . ' products into ' . $filename . '.',
-            'file' => $filename,
-            'total' => $rowCount,
+            'message' => 'Imported ' . number_format($result['total']) . ' products into ' . $result['file'] . '.',
+            'file' => $result['file'],
+            'total' => $result['total'],
         ], JSON_UNESCAPED_UNICODE);
     }
 
@@ -811,135 +706,22 @@ final class ProductsController extends BaseApiController
             return;
         }
 
-        $handle = fopen($tmp, 'rb');
-        if ($handle === false) {
-            http_response_code(400);
+        $result = SystemProductMaintenanceService::importCsv($source, $tmp);
+        if (!$result['ok']) {
+            http_response_code($result['status'] ?? 400);
             echo json_encode([
                 'ok' => false,
-                'error' => 'Unable to read the uploaded CSV.',
+                'error' => $result['error'] ?? 'Unable to import the CSV.',
             ], JSON_UNESCAPED_UNICODE);
             return;
         }
-
-        $header = fgetcsv($handle);
-        $rowCount = 0;
-        $hasValidId = false;
-        if (is_array($header)) {
-            while (($row = fgetcsv($handle)) !== false) {
-                if (!is_array($row) || $row === [null]) {
-                    continue;
-                }
-                $first = trim((string) ($row[0] ?? ''));
-                if ($first === '') {
-                    continue;
-                }
-                $rowCount++;
-                if (ctype_digit($first)) {
-                    $hasValidId = true;
-                }
-            }
-        }
-        fclose($handle);
-
-        $normalizedHeader = is_array($header)
-            ? array_map(static fn($col): string => trim((string) $col), $header)
-            : [];
-        // Strip UTF-8 BOM from first column when present.
-        if ($normalizedHeader !== [] && isset($normalizedHeader[0])) {
-            $normalizedHeader[0] = preg_replace('/^\xEF\xBB\xBF/', '', $normalizedHeader[0]) ?? $normalizedHeader[0];
-        }
-
-        $required = ['ID', 'SKU', 'Name', 'Images'];
-        $missing = [];
-        foreach ($required as $column) {
-            if (!in_array($column, $normalizedHeader, true)) {
-                $missing[] = $column;
-            }
-        }
-        if ($missing !== []) {
-            http_response_code(400);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'CSV header must include: ' . implode(', ', $required) . '.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        if ($rowCount < 1 || !$hasValidId) {
-            http_response_code(400);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'CSV must contain at least one product row with a numeric ID.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $filename = 'wc-products-' . $source . '.csv';
-        $dataDir = FC_ROOT . DIRECTORY_SEPARATOR . 'writable';
-        if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true) && !is_dir($dataDir)) {
-            http_response_code(500);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'Unable to access the data directory.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $final = SystemProductModel::csvPath($source);
-        $tmpDest = $dataDir . DIRECTORY_SEPARATOR . '.wc-products-' . $source . '-import-' . getmypid() . '-' . bin2hex(random_bytes(4)) . '.csv';
-        if (!@move_uploaded_file($tmp, $tmpDest)) {
-            // Fallback for environments where move_uploaded_file is restricted after validation reads.
-            if (!@copy($tmp, $tmpDest)) {
-                http_response_code(500);
-                echo json_encode([
-                    'ok' => false,
-                    'error' => 'Unable to store the uploaded CSV.',
-                ], JSON_UNESCAPED_UNICODE);
-                return;
-            }
-            @unlink($tmp);
-        }
-
-        // Kept in Download -> Backups; the `.backup` beside the file below only lives for the swap.
-        $copy = SystemProductMaintenanceService::backup($source, 'import');
-
-        $backup = $final . '.backup';
-        @unlink($backup);
-        $hadFinal = is_file($final);
-        if ($hadFinal && !@rename($final, $backup)) {
-            @unlink($tmpDest);
-            SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
-            http_response_code(500);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'Unable to prepare the existing products CSV for replacement.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        if (!@rename($tmpDest, $final)) {
-            if ($hadFinal && is_file($backup)) {
-                @rename($backup, $final);
-            }
-            @unlink($tmpDest);
-            SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
-            http_response_code(500);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'Unable to replace the products CSV file.',
-            ], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        @unlink($backup);
-        SystemProductMaintenanceService::discardUnchangedBackup($source, $copy);
-
-        SystemProductModel::invalidateCache($source);
-        WcProductSkuIndex::invalidate($source);
 
         echo json_encode([
             'ok' => true,
-            'message' => 'Imported ' . number_format($rowCount) . ' products into ' . $filename . '.',
+            'message' => 'Imported ' . number_format($result['total']) . ' products into ' . $result['file'] . '.',
             'source' => $source,
-            'file' => $filename,
-            'total' => $rowCount,
+            'file' => $result['file'],
+            'total' => $result['total'],
         ], JSON_UNESCAPED_UNICODE);
     }
 }

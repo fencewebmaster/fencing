@@ -10,7 +10,7 @@ use Fc\Admin\Services\PermissionService;
 
 final class SettingsPageController extends BaseController
 {
-    private const TABS = ['theme', 'branding', 'fence-colors', 'catalog', 'system', 'integration', 'addresses', 'project-plan', 'seo', 'console', 'minify'];
+    private const TABS = ['theme', 'branding', 'fence-colors', 'catalog', 'system', 'integration', 'addresses', 'project-plan', 'seo', 'import-export', 'console', 'minify'];
 
     // Legacy/alternate ?tab= spellings still linked from old bookmarks and JS.
     private const TAB_ALIASES = [

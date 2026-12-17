@@ -89,22 +89,50 @@ final class AddressBookService
     }
 
     /**
-     * Streams the file as gzip, compressed on the fly so nothing is staged on disk. Returns false when
-     * there is no file to send (the caller answers 404); exits after a send.
+     * The file as gzip, a piece at a time, compressed as it is read so it is never held whole; null when
+     * there is no file. Settings → Import / Export carries the same bytes in its own file.
+     *
+     * @return \Generator<int, string>|null
      */
-    public static function sendExport(): bool
+    public static function gzip(): ?\Generator
     {
         $path = AddressLookupService::dataPath();
         $in = is_file($path) ? @fopen($path, 'rb') : false;
         if ($in === false) {
+            return null;
+        }
+
+        return (static function () use ($in): \Generator {
+            $zip = deflate_init(ZLIB_ENCODING_GZIP, ['level' => 6]);
+            while (!feof($in)) {
+                $chunk = fread($in, 1048576);
+                if ($chunk === false) {
+                    break;
+                }
+                yield deflate_add($zip, $chunk, ZLIB_NO_FLUSH);
+            }
+            yield deflate_add($zip, '', ZLIB_FINISH);
+            fclose($in);
+        })();
+    }
+
+    /**
+     * Streams the file as gzip, so nothing is staged on disk. Returns false when there is no file to send
+     * (the caller answers 404); exits after a send.
+     */
+    public static function sendExport(): bool
+    {
+        $pieces = self::gzip();
+        if ($pieces === null) {
             return false;
         }
 
+        $path = AddressLookupService::dataPath();
         $meta = AddressLookupService::meta();
         $built = preg_replace('/[^0-9-]/', '', (string) ($meta['built'] ?? '')) ?: date('Y-m-d', (int) filemtime($path));
         $host = trim((string) preg_replace('/[^a-z0-9.]+/i', '-', (string) ($_SERVER['HTTP_HOST'] ?? '')), '-');
 
-        @set_time_limit(0);
+        self::allowTime(0);
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
@@ -113,17 +141,10 @@ final class AddressBookService
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
 
-        $zip = deflate_init(ZLIB_ENCODING_GZIP, ['level' => 6]);
-        while (!feof($in)) {
-            $chunk = fread($in, 1048576);
-            if ($chunk === false) {
-                break;
-            }
-            echo deflate_add($zip, $chunk, ZLIB_NO_FLUSH);
+        foreach ($pieces as $piece) {
+            echo $piece;
             flush();
         }
-        echo deflate_add($zip, '', ZLIB_FINISH);
-        fclose($in);
         exit;
     }
 
@@ -182,7 +203,7 @@ final class AddressBookService
     private static function finishImport(string $uploadId, string $part): array
     {
         $staged = self::stagePath($uploadId);
-        @set_time_limit(300);
+        self::allowTime(300);
 
         $head = (string) @file_get_contents($part, false, null, 0, 2);
         if ($head === "\x1f\x8b") {
@@ -265,7 +286,7 @@ final class AddressBookService
             return ['ok' => false, 'error' => 'The address file can\'t be read.'];
         }
 
-        @set_time_limit(300);
+        self::allowTime(300);
         $first = fgets($fh);
         $meta = is_string($first) && strncmp($first, '{"k":"' . AddressLookupService::META_KEY . '"', 8) === 0 ? json_decode($first, true) : null;
         if (!is_array($meta)) {
@@ -332,6 +353,14 @@ final class AddressBookService
             'postcodes' => count($postcodes),
             'states' => array_values($states),
         ];
+    }
+
+    /** Some hosts turn set_time_limit() off, where calling it ended the import with no answer. */
+    private static function allowTime(int $seconds): void
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit($seconds);
+        }
     }
 
     /** Where an upload is staged: matches .gitignore's writable/au.jsonl.tmp.* */

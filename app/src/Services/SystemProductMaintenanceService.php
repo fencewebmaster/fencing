@@ -69,6 +69,97 @@ final class SystemProductMaintenanceService
     }
 
     /**
+     * Replaces $source's catalogue with the file at $path (an upload, or a settings import's copy of
+     * one). It must have the columns the app reads and at least one row with a numeric ID; the
+     * catalogue it replaces goes to the backups folder first.
+     *
+     * @return array{ok:bool,total?:int,file?:string,error?:string,status?:int}
+     */
+    public static function importCsv(string $source, string $path): array
+    {
+        $fail = static fn (string $error, int $status): array => ['ok' => false, 'error' => $error, 'status' => $status];
+
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            return $fail('Unable to read the uploaded CSV.', 400);
+        }
+
+        $header = fgetcsv($handle);
+        $rowCount = 0;
+        $hasValidId = false;
+        if (is_array($header)) {
+            while (($row = fgetcsv($handle)) !== false) {
+                $first = is_array($row) ? trim((string) ($row[0] ?? '')) : '';
+                if ($first === '') {
+                    continue;
+                }
+                $rowCount++;
+                if (ctype_digit($first)) {
+                    $hasValidId = true;
+                }
+            }
+        }
+        fclose($handle);
+
+        $normalizedHeader = is_array($header)
+            ? array_map(static fn ($col): string => trim((string) $col), $header)
+            : [];
+        // Strip UTF-8 BOM from first column when present.
+        if ($normalizedHeader !== []) {
+            $normalizedHeader[0] = preg_replace('/^\xEF\xBB\xBF/', '', $normalizedHeader[0]) ?? $normalizedHeader[0];
+        }
+
+        $required = ['ID', 'SKU', 'Name', 'Images'];
+        if (array_diff($required, $normalizedHeader) !== []) {
+            return $fail('CSV header must include: ' . implode(', ', $required) . '.', 400);
+        }
+        if (!$hasValidId) {
+            return $fail('CSV must contain at least one product row with a numeric ID.', 400);
+        }
+
+        $final = SystemProductModel::csvPath($source);
+        $dataDir = dirname($final);
+        if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true) && !is_dir($dataDir)) {
+            return $fail('Unable to access the data directory.', 500);
+        }
+
+        $tmpDest = $dataDir . DIRECTORY_SEPARATOR . '.wc-products-' . $source . '-import-' . getmypid() . '-' . bin2hex(random_bytes(4)) . '.csv';
+        // The copy is for environments where move_uploaded_file is restricted after validation reads.
+        if (!@move_uploaded_file($path, $tmpDest) && !@copy($path, $tmpDest)) {
+            return $fail('Unable to store the uploaded CSV.', 500);
+        }
+
+        // Kept in Download -> Backups; the `.backup` beside the file below only lives for the swap.
+        $copy = self::backup($source, 'import');
+
+        $backup = $final . '.backup';
+        @unlink($backup);
+        $hadFinal = is_file($final);
+        if ($hadFinal && !@rename($final, $backup)) {
+            @unlink($tmpDest);
+            self::discardUnchangedBackup($source, $copy);
+
+            return $fail('Unable to prepare the existing products CSV for replacement.', 500);
+        }
+        if (!@rename($tmpDest, $final)) {
+            if ($hadFinal && is_file($backup)) {
+                @rename($backup, $final);
+            }
+            @unlink($tmpDest);
+            self::discardUnchangedBackup($source, $copy);
+
+            return $fail('Unable to replace the products CSV file.', 500);
+        }
+        @unlink($backup);
+        self::discardUnchangedBackup($source, $copy);
+
+        SystemProductModel::invalidateCache($source);
+        WcProductSkuIndex::invalidate($source);
+
+        return ['ok' => true, 'total' => $rowCount, 'file' => basename($final)];
+    }
+
+    /**
      * Puts one backup back as $source's catalogue; see BackupService::restoreTo(). Takes the copy's
      * name, never a path, and only a copy of that catalogue.
      *

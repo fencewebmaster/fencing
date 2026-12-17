@@ -1,7 +1,7 @@
 <?php
 /**
- * FC Admin — settings API (the settings groups, settings import/export, the address book, Cloudflare verify and
- * purge, the dev console, and the Site Health checks).
+ * FC Admin — settings API (the settings groups, settings import/export and its backups, the address book,
+ * Cloudflare verify and purge, the dev console, and the Site Health checks).
  */
 
 declare(strict_types=1);
@@ -17,6 +17,7 @@ use Fc\Admin\Services\CloudflareService;
 use Fc\Admin\Settings\ConsoleSettings;
 use Fc\Admin\Services\DevConsoleService;
 use Fc\Admin\Settings\FenceColorSettings;
+use Fc\Admin\Services\GalleryMaintenanceService;
 use Fc\Admin\Settings\IntegrationsSettings;
 use Fc\Admin\Services\MinifyService;
 use Fc\Admin\Settings\MinifySettings;
@@ -24,6 +25,8 @@ use Fc\Admin\Services\PermissionService;
 use Fc\Admin\Settings\PlannerOptionSettings;
 use Fc\Admin\Presenters\SettingsPresenter;
 use Fc\Admin\Settings\SeoSettings;
+use Fc\Admin\Services\SettingsBackupService;
+use Fc\Admin\Services\SettingsTransferService;
 use Fc\Admin\Services\SiteHealthService;
 use Fc\Admin\Settings\SystemSettings;
 use Fc\Admin\Settings\ThemeSettings;
@@ -144,6 +147,16 @@ final class SettingsController extends BaseApiController
 
         if ($action === 'import') {
             $this->handleImport($method);
+            return;
+        }
+
+        if (in_array($action, ['backup-create', 'backup-restore', 'backup-delete'], true)) {
+            $this->handleBackup($method, $action);
+            return;
+        }
+
+        if ($action === 'backup-download') {
+            $this->handleBackupDownload($method);
             return;
         }
 
@@ -963,6 +976,7 @@ final class SettingsController extends BaseApiController
         echo json_encode(['ok' => false, 'error' => 'Method not allowed.'], JSON_UNESCAPED_UNICODE);
     }
 
+    /** Import / Export → Export: the file for `parts`, the ids ticked; with no `parts`, every settings group. */
     private function handleExport(string $method): void
     {
         if ($method !== 'GET') {
@@ -971,35 +985,36 @@ final class SettingsController extends BaseApiController
             return;
         }
 
-        $settings = [
-            'theme'        => ThemeSettings::get(),
-            'branding'     => BrandingSettings::get(),
-            'fenceColors'  => FenceColorSettings::get(),
-            'catalog'      => CatalogSettings::get(),
-            'system'       => SystemSettings::get(),
-            'integrations' => IntegrationsSettings::get(),
-            'projectPlan'  => PlannerOptionSettings::extraItems(),
-            'projectPlanStock' => PlannerOptionSettings::stock(),
-            'seo'          => SeoSettings::get(),
-            'console'      => ConsoleSettings::get(),
-            'minify'       => MinifySettings::get(),
-        ];
+        $result = SettingsTransferService::export(self::transferParts($this->request->query('parts', null)));
+        if (!$result['ok']) {
+            http_response_code($result['status'] ?? 400);
+            echo json_encode(['ok' => false, 'error' => $result['error'] ?? 'Could not export.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
 
-        $json = json_encode([
-            'ok' => true,
-            'type' => 'fc-admin-settings-export',
-            'version' => 1,
-            'exportedAt' => date('c'),
-            'settings' => $settings,
-        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-        header('Content-Type: application/json; charset=utf-8');
-        header('Content-Disposition: attachment; filename="fc-settings-' . date('Y-m-d') . '.json"');
-        header('X-Content-Type-Options: nosniff');
-        header('Cache-Control: no-store, no-cache, must-revalidate');
-        echo $json;
+        self::sendFile($result['file'], $result['filename'], $result['size']);
     }
 
+    /** @param resource $file */
+    private static function sendFile($file, string $name, int $size): void
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        // Not Content-Length, which is wrong on a server that compresses what PHP sends. The tab checks the file by it.
+        header('X-FC-Export-Size: ' . $size);
+        rewind($file);
+        fpassthru($file);
+    }
+
+    /**
+     * Import / Export → Import: saves `parts` out of the uploaded file; with no `parts`, every settings group it
+     * holds. The tab sends a site's file as many of these, with the addresses going to handleAddressBookImport().
+     */
     private function handleImport(string $method): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -1010,6 +1025,15 @@ final class SettingsController extends BaseApiController
             return;
         }
 
+        $limit = SettingsTransferService::uploadLimit();
+        $tooLarge = 'The file is larger than this server accepts (' . FormatHelper::bytes($limit) . ').';
+        // Over post_max_size the request arrives without its token, which would read as "Invalid security token".
+        if (GalleryMaintenanceService::requestTooLarge()) {
+            http_response_code(413);
+            echo json_encode(['ok' => false, 'error' => $tooLarge], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
         $csrf = (string) $this->request->post('csrf', '');
         if (!AuthService::verifyCsrf($csrf)) {
             http_response_code(403);
@@ -1017,110 +1041,101 @@ final class SettingsController extends BaseApiController
             return;
         }
 
-        if (empty($_FILES['file']) || !is_array($_FILES['file'])) {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'Choose a settings .json file to import.'], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $file = $_FILES['file'];
-        $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
-        if ($error !== UPLOAD_ERR_OK) {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'Upload failed. Please try again.'], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
+        $file = is_array($_FILES['file'] ?? null) ? $_FILES['file'] : [];
         $tmp = (string) ($file['tmp_name'] ?? '');
-        $originalName = (string) ($file['name'] ?? 'settings.json');
         $size = (int) ($file['size'] ?? 0);
-        if ($tmp === '' || !is_uploaded_file($tmp) || !is_readable($tmp)) {
+        $code = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        $error = match (true) {
+            $code === UPLOAD_ERR_NO_FILE => 'Choose a settings .json file to import.',
+            $code === UPLOAD_ERR_INI_SIZE, $size > $limit => $tooLarge,
+            $code !== UPLOAD_ERR_OK => 'Upload failed. Please try again.',
+            $tmp === '' || !is_uploaded_file($tmp) || !is_readable($tmp) => 'Uploaded file is not readable.',
+            $size <= 0 => 'That file is empty.',
+            strtolower((string) pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION)) !== 'json' => 'Only .json files can be imported.',
+            default => '',
+        };
+        if ($error !== '') {
             http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'Uploaded file is not readable.'], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-        if ($size <= 0 || $size > 5 * 1024 * 1024) {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'Settings file must be between 1 byte and 5MB.'], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $extension = strtolower((string) pathinfo($originalName, PATHINFO_EXTENSION));
-        if ($extension !== 'json') {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'Only .json files can be imported.'], JSON_UNESCAPED_UNICODE);
-            return;
-        }
-
-        $raw = file_get_contents($tmp);
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
-        if (!is_array($decoded)) {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'That file is not valid JSON.'], JSON_UNESCAPED_UNICODE);
+            echo json_encode(['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
             return;
         }
 
-        $settings = is_array($decoded['settings'] ?? null) ? $decoded['settings'] : $decoded;
+        $result = SettingsTransferService::import(
+            (string) file_get_contents($tmp),
+            self::transferParts($this->request->post('parts'))
+        );
+        http_response_code($result['status'] ?? 200);
+        unset($result['status']);
+        echo json_encode($result, JSON_UNESCAPED_UNICODE);
+    }
 
-        $results = [];
-        $appliedCount = 0;
-        $failedSections = [];
-
-        foreach (['theme', 'branding', 'fenceColors', 'catalog', 'system', 'integrations', 'projectPlan', 'seo', 'console', 'minify'] as $key) {
-            if (!array_key_exists($key, $settings) || !is_array($settings[$key])) {
-                continue;
-            }
-
-            $value = $settings[$key];
-            $result = match ($key) {
-                'theme' => ThemeSettings::save($value),
-                'branding' => BrandingSettings::save($value),
-                'fenceColors' => FenceColorSettings::save($value),
-                'catalog' => CatalogSettings::save($value),
-                'system' => SystemSettings::save($value),
-                'integrations' => IntegrationsSettings::save($value, ''),
-                'projectPlan' => PlannerOptionSettings::saveExtraItems($value),
-                'seo' => SeoSettings::save($value),
-                'console' => ConsoleSettings::save($value),
-                'minify' => MinifySettings::save($value),
-                default => ['ok' => false, 'error' => 'Unknown section.'],
-            };
-
-            $ok = !empty($result['ok']);
-            $results[$key] = [
-                'ok' => $ok,
-                'error' => $ok ? null : (string) ($result['error'] ?? 'Failed to save.'),
-            ];
-
-            if ($ok) {
-                $appliedCount++;
-            } else {
-                $failedSections[] = $key;
-            }
-        }
-
-        if ($results === []) {
-            http_response_code(400);
-            echo json_encode([
-                'ok' => false,
-                'error' => 'No recognized settings sections were found in that file.',
-            ], JSON_UNESCAPED_UNICODE);
+    /**
+     * Import / Export → Backups: saves a copy of everything the role may export, or of the `parts` an import is
+     * about to write; puts one `part` of the copy `file` back, from byte `from` of a long list; or deletes it.
+     */
+    private function handleBackup(string $method, string $action): void
+    {
+        if ($method !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['ok' => false, 'error' => 'Method not allowed.'], JSON_UNESCAPED_UNICODE);
             return;
         }
 
-        $ok = $failedSections === [];
-        if (!$ok) {
-            http_response_code(400);
+        $payload = $this->request->jsonBody();
+        $payload = is_array($payload) ? $payload : [];
+        if (!self::csrfOk($payload)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Invalid security token. Refresh and try again.'], JSON_UNESCAPED_UNICODE);
+            return;
         }
 
-        echo json_encode([
-            'ok' => $ok,
-            'applied' => $appliedCount,
-            'results' => $results,
-            'message' => $ok
-                ? 'Imported ' . $appliedCount . ' setting section' . ($appliedCount === 1 ? '' : 's') . '.'
-                : 'Some sections failed to import: ' . implode(', ', $failedSections) . '.',
-        ], JSON_UNESCAPED_UNICODE);
+        // A copy's name, never a path.
+        $file = is_string($payload['file'] ?? null) ? $payload['file'] : '';
+        $result = match ($action) {
+            'backup-create' => SettingsBackupService::create(self::transferParts($payload['parts'] ?? null)),
+            'backup-delete' => SettingsBackupService::delete($file),
+            default => SettingsBackupService::restore(
+                $file,
+                is_string($payload['part'] ?? null) ? $payload['part'] : '',
+                max(0, (int) ($payload['from'] ?? 0))
+            ),
+        };
+        if (!$result['ok']) {
+            http_response_code($result['status'] ?? 500);
+        }
+        unset($result['status']);
+        // A restore asks part after part and changes no copy; one refused may be of a copy that is gone.
+        if ($action !== 'backup-restore' || !$result['ok']) {
+            $result['backups'] = SettingsBackupService::all();
+        }
+        echo json_encode($result, JSON_UNESCAPED_UNICODE);
+    }
+
+    private function handleBackupDownload(string $method): void
+    {
+        if ($method !== 'GET') {
+            http_response_code(405);
+            echo json_encode(['ok' => false, 'error' => 'Method not allowed.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $name = $this->request->query('file', '');
+        $result = SettingsBackupService::download(is_string($name) ? $name : '');
+        $file = $result['ok'] ? @fopen($result['path'], 'rb') : false;
+        if ($file === false) {
+            http_response_code($result['status'] ?? 500);
+            echo json_encode(['ok' => false, 'error' => $result['error'] ?? 'That backup cannot be read.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        // The rest of the admin must not wait for a large file.
+        session_write_close();
+        self::sendFile($file, $result['filename'], (int) filesize($result['path']));
+    }
+
+    /** @return list<string>|null the part ids in a request's comma-separated `parts`; null when it has none */
+    private static function transferParts(mixed $value): ?array
+    {
+        return is_string($value) ? array_values(array_filter(array_map('trim', explode(',', $value)))) : null;
     }
 
     private function handleGitPull(string $method): void

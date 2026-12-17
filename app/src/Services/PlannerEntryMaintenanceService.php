@@ -15,6 +15,13 @@ use Fc\Admin\Settings\IntegrationsSettings;
 final class PlannerEntryMaintenanceService
 {
     /**
+     * What tells that a row has been changed since an import or a restore wrote it: what a customer or an
+     * admin changes moves `updated_at`, an order sets `order_id` alone, and the trash is a column of its own.
+     * An opened quote link or a resent webhook does not count. entryState() is the same for an exported entry.
+     */
+    private const STATE_SQL = "CONCAT(IFNULL(`updated_at`, ''), '|', IFNULL(`order_id`, 0), '|', IFNULL(`trashed_at`, ''))";
+
+    /**
      * Scan for duplicate groups (same planner_id on more than one active row).
      * Keeps the newest row in each group; older ids are marked duplicate.
      *
@@ -400,6 +407,42 @@ final class PlannerEntryMaintenanceService
     }
 
     /**
+     * Every entry for Settings → Import / Export, oldest first, each as exportEntriesByIds() writes it.
+     * One a planner ID, as an import matches by it: the newest, before one in the trash, and one marked
+     * duplicate only when nothing else has the ID. A row with no planner ID could not be imported.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     * @throws \RuntimeException when the entries cannot be read
+     */
+    public static function exportAll(): \Generator
+    {
+        PlannerEntryModel::ensureLoaded();
+
+        $ctx = PlannerRecordService::openDb();
+        $result = $ctx['conn']->query(
+            'SELECT `id`, `planner_id` FROM `' . $ctx['table'] . "` WHERE `planner_id` <> ''"
+            . " ORDER BY IFNULL(`status`, '') <> 'duplicate', `trashed_at` IS NULL, `id`"
+        );
+        if (!$result instanceof \mysqli_result) {
+            throw new \RuntimeException('Could not read the planner entries.');
+        }
+        $ids = [];
+        while ($row = $result->fetch_assoc()) {
+            // The last row with an ID is the one it keeps.
+            $ids[self::plannerKey($row['planner_id'])] = (int) $row['id'];
+        }
+        sort($ids);
+
+        foreach (array_chunk($ids, 500) as $batch) {
+            $export = self::exportEntriesByIds($batch);
+            if (!$export['ok']) {
+                throw new \RuntimeException((string) ($export['error'] ?? 'Could not export entries.'));
+            }
+            yield from $export['payload']['entries'];
+        }
+    }
+
+    /**
      * Import portable planner entry JSON rows.
      *
      * @param list<array<string,mixed>> $entries
@@ -443,7 +486,24 @@ final class PlannerEntryMaintenanceService
         $updated = 0;
         $skipped = 0;
         $remapped = [];
+        // Row id => whether the import added it.
+        $written = [];
+        $undone = false;
+        // mysqli throws on a row the table refuses, which ended the import there instead of skipping the row.
+        $run = static function (string $sql) use ($conn, &$undone): bool {
+            try {
+                return $conn->query($sql) !== false;
+            } catch (\mysqli_sql_exception $e) {
+                error_log('FC planner entries import: ' . $e->getMessage());
+                // A deadlock (1213) undoes every row since the START TRANSACTION, the counted ones too.
+                $undone = $undone || $e->getCode() === 1213;
 
+                return false;
+            }
+        };
+
+        // One commit for them all: saved one at a time, each row waits for the disk.
+        $run('START TRANSACTION');
         foreach ($entries as $raw) {
             if (!is_array($raw)) {
                 $skipped++;
@@ -488,7 +548,7 @@ final class PlannerEntryMaintenanceService
                     continue;
                 }
                 if ($value === null || $value === '') {
-                    if (in_array($column, ['trashed_at', 'status_updated_at', 'created_at', 'updated_at'], true)) {
+                    if (in_array($column, ['trashed_at', 'status_updated_at', 'webhook_sent_at', 'created_at', 'updated_at'], true)) {
                         $row[$column] = null;
                     } else {
                         $row[$column] = $value === null ? null : '';
@@ -516,8 +576,9 @@ final class PlannerEntryMaintenanceService
                     $sets[] = '`' . $column . '` = ' . self::encodeImportValue($conn, $value);
                 }
                 $sql = 'UPDATE `' . $table . '` SET ' . implode(', ', $sets) . ' WHERE `id` = ' . (int) $existingId . ' LIMIT 1';
-                if ($conn->query($sql)) {
+                if ($run($sql)) {
                     $updated++;
+                    $written[(int) $existingId] ??= false;
                 } else {
                     $skipped++;
                 }
@@ -531,11 +592,17 @@ final class PlannerEntryMaintenanceService
             }
             $sql = 'INSERT INTO `' . $table . '` (`' . implode('`, `', $insertColumns) . '`)'
                 . ' VALUES (' . implode(', ', $insertValues) . ')';
-            if ($conn->query($sql)) {
+            if ($run($sql)) {
                 $inserted++;
+                $written[(int) $conn->insert_id] = true;
             } else {
                 $skipped++;
             }
+        }
+        // Before the commit, so a request cut off here leaves no entry a restore would not know of.
+        self::noteWritten($conn, $table, $written);
+        if (!$run('COMMIT') || $undone) {
+            return ['ok' => false, 'error' => 'The database could not save the entries.'];
         }
 
         PlannerRecordService::closeDb($conn);
@@ -557,6 +624,164 @@ final class PlannerEntryMaintenanceService
             'remapped' => $remapped,
             'message' => $message,
         ];
+    }
+
+    /**
+     * Puts entries out of a Settings → Import / Export backup back. One that is gone is added again, and one
+     * an import or a restore has written since is overwritten while nobody has changed it after. Any other
+     * stays: it is as it was, or a customer or an admin has changed it since (`kept`).
+     *
+     * @param list<array<string, mixed>> $entries up to 500, as exportEntriesByIds() writes them
+     * @param array<array-key, array{added:bool,state:string}> $written ImportJournalService::since()
+     * @return array{ok:bool,count?:int,kept?:int,error?:string}
+     */
+    public static function restoreEntries(array $entries, array $written): array
+    {
+        PlannerEntryModel::ensureLoaded();
+
+        try {
+            $ctx = PlannerRecordService::openDb();
+            $found = [];
+            foreach (self::entryStates($ctx['conn'], $ctx['table'], 'planner_id', array_column($entries, 'planner_id')) as $row) {
+                $found[$row['key']][] = $row['state'];
+            }
+        } catch (\RuntimeException $e) {
+            error_log('FC planner entries restore: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => 'Could not read the planner entries.'];
+        }
+
+        $back = [];
+        $kept = 0;
+        foreach ($entries as $entry) {
+            $key = self::plannerKey($entry['planner_id'] ?? '');
+            $states = $found[$key] ?? [];
+            // The last one is the newest row, which an import writes when several have the ID.
+            if ($states === [] || end($states) === ($written[$key]['state'] ?? null)) {
+                $back[] = $entry;
+            } elseif (!in_array(self::entryState($entry), $states, true)) {
+                $kept++;
+            }
+        }
+        if ($back === []) {
+            return ['ok' => true, 'count' => 0, 'kept' => $kept];
+        }
+
+        $result = self::importEntries($back);
+        if (!$result['ok'] || $result['skipped'] > 0) {
+            return ['ok' => false, 'error' => (string) ($result['error'] ?? 'Some entries could not be saved.')];
+        }
+
+        return ['ok' => true, 'count' => $result['imported'], 'kept' => $kept];
+    }
+
+    /**
+     * Takes out the entries an import added, for a restore to before it: those still as the import left
+     * them. One that a customer or an admin has changed since stays (`kept`).
+     *
+     * @param array<array-key, string> $states planner ID in upper case => the state the import left it in
+     * @return array{ok:bool,count?:int,kept?:int,error?:string}
+     */
+    public static function removeAdded(array $states): array
+    {
+        PlannerEntryModel::ensureLoaded();
+
+        $removed = 0;
+        $kept = 0;
+        try {
+            ['conn' => $conn, 'table' => $table] = PlannerRecordService::openDb();
+            foreach (array_chunk($states, 500, true) as $batch) {
+                // Locked until they are gone: a customer may be sending one of them again.
+                $conn->query('START TRANSACTION');
+                $ids = [];
+                foreach (self::entryStates($conn, $table, 'planner_id', array_keys($batch), ' FOR UPDATE') as $row) {
+                    if ($row['state'] === $batch[$row['key']]) {
+                        $ids[] = $row['id'];
+                    } else {
+                        $kept++;
+                    }
+                }
+                if ($ids !== [] && !$conn->query('DELETE FROM `' . $table . '` WHERE `id` IN (' . implode(',', $ids) . ')')) {
+                    throw new \RuntimeException($conn->error);
+                }
+                $conn->query('COMMIT');
+                $removed += count($ids);
+            }
+        } catch (\RuntimeException $e) {
+            error_log('FC planner entries restore: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => 'The database could not take out the entries an import added.'];
+        }
+
+        return ['ok' => true, 'count' => $removed, 'kept' => $kept];
+    }
+
+    /** A planner ID as entries are compared by it: MySQL finds one whatever its case. */
+    public static function plannerKey(mixed $plannerId): string
+    {
+        return strtoupper(trim((string) $plannerId));
+    }
+
+    /**
+     * Hands what an import wrote to ImportJournalService, read back as the table now holds it.
+     *
+     * @param array<int, bool> $written row id => whether the import added it
+     */
+    private static function noteWritten(\mysqli $conn, string $table, array $written): void
+    {
+        if ($written === []) {
+            return;
+        }
+
+        $added = [];
+        $changed = [];
+        try {
+            foreach (self::entryStates($conn, $table, 'id', array_keys($written)) as $row) {
+                if ($written[$row['id']]) {
+                    $added[$row['key']] = $row['state'];
+                } else {
+                    $changed[$row['key']] = $row['state'];
+                }
+            }
+        } catch (\RuntimeException $e) {
+            error_log('FC planner entries import: ' . $e->getMessage());
+        }
+        ImportJournalService::note('planner-entries', $added, $changed);
+    }
+
+    /**
+     * The rows with one of these ids or planner IDs, oldest first, each with the state STATE_SQL gives it.
+     *
+     * @param 'id'|'planner_id' $column
+     * @param list<int|string> $values up to 500
+     * @return list<array{id:int,key:string,state:string}>
+     * @throws \RuntimeException when they cannot be read
+     */
+    private static function entryStates(\mysqli $conn, string $table, string $column, array $values, string $lock = ''): array
+    {
+        $stmt = $conn->prepare(
+            'SELECT `id`, `planner_id`, ' . self::STATE_SQL . ' AS `state` FROM `' . $table . '`'
+            . ' WHERE `' . $column . '` IN (' . implode(',', array_fill(0, count($values), '?')) . ') ORDER BY `id`' . $lock
+        );
+        $values = array_map('strval', $values);
+        if (!$stmt || !$stmt->bind_param(str_repeat('s', count($values)), ...$values) || !$stmt->execute()) {
+            throw new \RuntimeException('Could not read the planner entries. ' . $conn->error);
+        }
+
+        $rows = [];
+        $result = $stmt->get_result();
+        while ($result && ($row = $result->fetch_assoc())) {
+            $rows[] = ['id' => (int) $row['id'], 'key' => self::plannerKey($row['planner_id']), 'state' => (string) $row['state']];
+        }
+        $stmt->close();
+
+        return $rows;
+    }
+
+    /** STATE_SQL of an exported entry. @param array<string, mixed> $entry */
+    private static function entryState(array $entry): string
+    {
+        return ($entry['updated_at'] ?? '') . '|' . (int) ($entry['order_id'] ?? 0) . '|' . ($entry['trashed_at'] ?? '');
     }
 
     /**

@@ -110,7 +110,39 @@ final class BackupService
     }
 
     /**
-     * The copy both snapshots make. $same says whether a copy on disk already holds what is being
+     * snapshot() of a file still open, for one too large to hold: a whole site's Settings → Import / Export
+     * backup. $same says whether a copy on disk already holds it. Only PHP itself may read such a copy, as
+     * with config.php: it can carry API keys and customers' details.
+     *
+     * @param resource $stream
+     * @param callable(string): bool $same
+     * @return array{ok:bool,created:bool,file:string,error?:string}
+     */
+    public static function snapshotStream(
+        string $bucket,
+        string $of,
+        $stream,
+        callable $same,
+        string $reason,
+        int $keep = self::KEEP_AUTOMATIC
+    ): array {
+        return self::store($bucket, $of, $reason, [], $keep, $same, static function (string $tmp) use ($stream): bool {
+            $out = @fopen($tmp, 'wb');
+            if ($out === false) {
+                return false;
+            }
+            @chmod($tmp, 0600);
+            fseek($stream, 0, SEEK_END);
+            $size = ftell($stream);
+            rewind($stream);
+            $copied = @stream_copy_to_stream($stream, $out);
+
+            return fclose($out) && $copied === $size;
+        });
+    }
+
+    /**
+     * The copy every snapshot makes. $same says whether a copy on disk already holds what is being
      * saved; $write puts that at the path it is given.
      *
      * @param list<string> $burstReasons
@@ -317,25 +349,44 @@ final class BackupService
         if (self::sameBytes($source, $target)) {
             return ['ok' => true, 'restored' => false, 'file' => $name];
         }
+        $error = self::putInPlace($bucket, $target, $label, static fn (string $tmp): bool => @copy($source, $tmp));
+
+        return $error === '' ? ['ok' => true, 'restored' => true, 'file' => $name] : $fail($error, 500);
+    }
+
+    /**
+     * Replaces $target, which $label names in the messages, with what $write puts at the path it is given.
+     *
+     * @param callable(string): bool $write
+     * @return string why it could not be replaced, '' when it was
+     */
+    public static function putInPlace(string $bucket, string $target, string $label, callable $write): string
+    {
         if (!is_writable(dirname($target)) || (file_exists($target) && !is_writable($target))) {
-            return $fail($label . ' is not writable.', 500);
+            return $label . ' is not writable.';
         }
 
-        // Copied in the backups folder first: a copy cut short never becomes the file, nor sits beside it.
-        $tmp = $source . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-        if (!@copy($source, $tmp)) {
+        // Written in the backups folder first: a copy cut short never becomes the file, nor sits beside it.
+        $tmp = self::tmpPath($bucket);
+        if (!$write($tmp)) {
             @unlink($tmp);
 
-            return $fail('Unable to create temporary file.', 500);
+            return 'Unable to create temporary file.';
         }
         if (!@rename($tmp, $target)) {
             @unlink($tmp);
 
-            return $fail('Unable to save ' . $label . '.', 500);
+            return 'Unable to save ' . $label . '.';
         }
         clearstatcache();
 
-        return ['ok' => true, 'restored' => true, 'file' => $name];
+        return '';
+    }
+
+    /** A path in the bucket for a file on its way somewhere else; files() never lists it. */
+    public static function tmpPath(string $bucket): string
+    {
+        return self::dir($bucket) . DIRECTORY_SEPARATOR . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(6));
     }
 
     /** True when both files exist and hold the same bytes. */

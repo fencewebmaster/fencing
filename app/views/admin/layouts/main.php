@@ -1462,6 +1462,7 @@ use Fc\Admin\Settings\ThemeSettings;
     <script src="<?php echo asset('assets/js/admin/pages/tabs/integration-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/project-plan-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/seo-tab.js'); ?>"></script>
+    <script src="<?php echo asset('assets/js/admin/pages/tabs/import-export-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/console-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/minify-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/site-health-tab.js'); ?>"></script>
@@ -1528,6 +1529,7 @@ use Fc\Admin\Settings\ThemeSettings;
     <script src="<?php echo asset('assets/js/admin/pages/tabs/integration-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/project-plan-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/seo-tab.js'); ?>"></script>
+    <script src="<?php echo asset('assets/js/admin/pages/tabs/import-export-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/console-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/minify-tab.js'); ?>"></script>
     <script src="<?php echo asset('assets/js/admin/pages/tabs/site-health-tab.js'); ?>"></script>

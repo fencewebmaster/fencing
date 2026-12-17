@@ -114,7 +114,7 @@ $tab = $fcSettingsPage;
                     <a class="<?php echo e((string) $tab['btn_secondary']); ?>" href="<?php echo e((string) $tab['php_info_url']); ?>" target="_blank" rel="noopener"><span>Open in New Tab</span></a>
                 </div>
                 <?php endif; ?>
-                <div class="fc-products-download-dropdown" data-fc-settings-io-dropdown>
+                <div class="fc-products-download-dropdown" data-fc-settings-io-dropdown<?php echo $tab['io_menu_hidden'] ? ' hidden' : ''; ?>>
                     <button
                         type="button"
                         class="btn btn-sm btn-dark fw-semibold fc-entries-toolbar-menu__toggle"
@@ -138,33 +138,24 @@ $tab = $fcSettingsPage;
                     >
                         <div class="fc-admin-menu__head">
                             <span class="fc-admin-menu__head-title">Settings actions</span>
-                            <span class="fc-admin-menu__head-hint">Importing overwrites every group and reloads the page</span>
                         </div>
                         <div class="fc-admin-menu__group">
                             <button type="button" class="fc-products-download-dropdown__option fc-admin-menu__option" role="menuitem" data-fc-settings-export>
                                 <span class="fc-admin-menu__option-icon" aria-hidden="true"><i class="fa-solid fa-download"></i></span>
                                 <span class="fc-admin-menu__option-text">
                                     <span class="fc-admin-menu__option-label">Export Settings</span>
-                                    <span class="fc-admin-menu__option-meta">Save every group as one .json file</span>
+                                    <span class="fc-admin-menu__option-meta">Choose what to save to a .json file</span>
                                 </span>
                             </button>
                             <button type="button" class="fc-products-download-dropdown__option fc-admin-menu__option" role="menuitem" data-fc-settings-import>
                                 <span class="fc-admin-menu__option-icon" aria-hidden="true"><i class="fa-solid fa-file-import"></i></span>
                                 <span class="fc-admin-menu__option-text">
                                     <span class="fc-admin-menu__option-label">Import Settings</span>
-                                    <span class="fc-admin-menu__option-meta">Replace every group from a .json file</span>
+                                    <span class="fc-admin-menu__option-meta">Choose what to bring in from a .json file</span>
                                 </span>
                             </button>
                         </div>
                     </div>
-                    <input
-                        type="file"
-                        class="sr-only"
-                        accept="application/json,.json"
-                        data-fc-settings-import-input
-                        tabindex="-1"
-                        aria-hidden="true"
-                    >
                 </div>
                 </div>
             </div>
@@ -1540,6 +1531,86 @@ $tab = $fcSettingsPage;
                                     </div>
                                 </section>
                             </div>
+                        </div>
+
+                        <div id="fc-settings-panel-import-export" role="tabpanel" aria-labelledby="fc-settings-tab-import-export" class="<?php echo e((string) $tab['panel_class']['import_export']); ?>space-y-5">
+                            <section class="fc-settings-card fc-transfer border border-slate-200 bg-white" data-fc-transfer="export">
+                                <header class="fc-settings-card__head">
+                                    <div class="fc-settings-card__heading">
+                                        <h3 class="fc-settings-card__title">Export</h3>
+                                    </div>
+                                    <div class="fc-settings-card__aside flex items-center gap-2">
+                                        <span class="fc-sites__count" data-fc-transfer-count></span>
+                                        <button type="button" class="<?php echo e((string) $tab['btn_primary']); ?>" data-fc-transfer-action="export"><span><i class="fa-solid fa-download me-1" aria-hidden="true"></i>Export</span></button>
+                                    </div>
+                                </header>
+                                <?php /* import-export-tab.js draws the Import card's list the same way: edit in pairs. */ ?>
+                                <div class="fc-settings-card__body fc-settings-card__body--sections">
+                                    <?php foreach ($tab['transfer_groups'] as $group) : ?>
+                                    <div role="group" aria-label="<?php echo e($group['label']); ?>" data-fc-transfer-group>
+                                        <label class="fc-gp-tree__label">
+                                            <span class="fc-gp-tree__check">
+                                                <input type="checkbox" class="fc-gp-tree__check-input" data-fc-transfer-all autocomplete="off">
+                                                <span class="fc-gp-tree__check-ui" aria-hidden="true">
+                                                    <i class="fa-solid fa-check fc-gp-tree__check-icon fc-gp-tree__check-icon--on"></i>
+                                                    <i class="fa-solid fa-minus fc-gp-tree__check-icon fc-gp-tree__check-icon--partial"></i>
+                                                </span>
+                                            </span>
+                                            <span class="fc-gp-section__title"><?php echo e($group['label']); ?></span>
+                                        </label>
+                                        <div class="fc-transfer__parts">
+                                            <?php foreach ($group['items'] as $part) : ?>
+                                            <label class="fc-gp-tree__label fc-transfer__part">
+                                                <span class="fc-gp-tree__check">
+                                                    <input type="checkbox" class="fc-gp-tree__check-input" value="<?php echo e($part['id']); ?>" data-fc-transfer-part autocomplete="off"<?php echo $part['checked'] ? ' checked' : ''; ?><?php echo $part['empty'] ? ' disabled' : ''; ?>>
+                                                    <span class="fc-gp-tree__check-ui" aria-hidden="true">
+                                                        <i class="fa-solid fa-check fc-gp-tree__check-icon fc-gp-tree__check-icon--on"></i>
+                                                    </span>
+                                                </span>
+                                                <i class="fa-solid <?php echo e($part['icon']); ?> fc-transfer__icon" aria-hidden="true"></i>
+                                                <span class="fc-transfer__text">
+                                                    <span class="fc-transfer__name"><?php echo e($part['label']); ?></span>
+                                                    <span class="fc-transfer__hint"><?php echo e($part['hint']); ?></span>
+                                                </span>
+                                            </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </section>
+
+                            <section class="fc-settings-card fc-address-book fc-transfer border border-slate-200 bg-white" data-fc-transfer="import">
+                                <header class="fc-settings-card__head">
+                                    <div class="fc-settings-card__heading">
+                                        <h3 class="fc-settings-card__title">Import</h3>
+                                    </div>
+                                    <div class="fc-settings-card__aside flex items-center gap-2" data-fc-transfer-aside hidden>
+                                        <span class="fc-sites__count" data-fc-transfer-count></span>
+                                        <button type="button" class="<?php echo e((string) $tab['btn_secondary']); ?>" data-fc-transfer-action="import"><span><i class="fa-solid fa-upload me-1" aria-hidden="true"></i>Import</span></button>
+                                    </div>
+                                </header>
+                                <?php /* Drawn by import-export-tab.js: the drop zone, then what the chosen file holds. */ ?>
+                                <div class="fc-settings-card__body fc-settings-card__body--sections" data-fc-transfer-body></div>
+                                <input type="file" class="hidden" accept="application/json,.json" data-fc-transfer-file aria-label="File to import">
+                            </section>
+
+                            <section class="fc-settings-card fc-address-book fc-transfer fc-backups border border-slate-200 bg-white" data-fc-transfer="restore">
+                                <header class="fc-settings-card__head">
+                                    <div class="fc-settings-card__heading">
+                                        <h3 class="fc-settings-card__title">Backups</h3>
+                                    </div>
+                                    <div class="fc-settings-card__aside" data-fc-transfer-aside="list">
+                                        <button type="button" class="<?php echo e((string) $tab['btn_secondary']); ?>" data-fc-transfer-action="backup"><span><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Create Backup</span></button>
+                                    </div>
+                                    <div class="fc-settings-card__aside flex items-center gap-2" data-fc-transfer-aside="opened" hidden>
+                                        <span class="fc-sites__count" data-fc-transfer-count></span>
+                                        <button type="button" class="<?php echo e((string) $tab['btn_secondary']); ?>" data-fc-transfer-action="restore"><span><i class="fa-solid fa-rotate-left me-1" aria-hidden="true"></i>Restore</span></button>
+                                    </div>
+                                </header>
+                                <?php /* Drawn by import-export-tab.js: the list, then what the backup opened from it holds. */ ?>
+                                <div class="fc-settings-card__body fc-settings-card__body--sections" data-fc-transfer-body></div>
+                            </section>
                         </div>
 
                         <div id="fc-settings-panel-console" role="tabpanel" aria-labelledby="fc-settings-tab-console" class="<?php echo e((string) $tab['panel_class']['console']); ?>space-y-5">

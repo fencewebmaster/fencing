@@ -561,6 +561,85 @@ final class StoreProductMaintenanceService
     }
 
     /**
+     * Replaces products.csv with the file at $path (an upload, or a settings import's copy of one).
+     * It must have the columns the app reads and at least one row with a SLUG; the file it replaces
+     * goes to the backups folder first.
+     *
+     * @return array{ok:bool,total?:int,file?:string,error?:string,status?:int}
+     */
+    public static function importCsv(string $path): array
+    {
+        $fail = static fn (string $error, int $status): array => ['ok' => false, 'error' => $error, 'status' => $status];
+
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            return $fail('Unable to read the uploaded CSV.', 400);
+        }
+
+        $header = fgetcsv($handle);
+        $rowCount = 0;
+        if (is_array($header)) {
+            while (($row = fgetcsv($handle)) !== false) {
+                if (is_array($row) && trim((string) ($row[0] ?? '')) !== '') {
+                    $rowCount++;
+                }
+            }
+        }
+        fclose($handle);
+
+        $normalizedHeader = is_array($header)
+            ? array_map(static fn ($col): string => trim((string) $col), $header)
+            : [];
+        if ($normalizedHeader !== []) {
+            $normalizedHeader[0] = preg_replace('/^\xEF\xBB\xBF/', '', $normalizedHeader[0]) ?? $normalizedHeader[0];
+        }
+
+        $required = ['SLUG', 'PRODUCT', 'DESCRIPTION', 'SUPPLIER', 'STYLE'];
+        if (array_diff($required, $normalizedHeader) !== []) {
+            return $fail('CSV header must include: ' . implode(', ', $required) . '.', 400);
+        }
+        if ($rowCount < 1) {
+            return $fail('CSV must contain at least one product row with a SLUG.', 400);
+        }
+
+        $final = StoreProductModel::csvPath();
+        $dataDir = dirname($final);
+        if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true) && !is_dir($dataDir)) {
+            return $fail('Unable to access the data directory.', 500);
+        }
+
+        $tmpDest = $dataDir . DIRECTORY_SEPARATOR . '.products-import-' . getmypid() . '-' . bin2hex(random_bytes(4)) . '.csv';
+        if (!@move_uploaded_file($path, $tmpDest) && !@copy($path, $tmpDest)) {
+            return $fail('Unable to store the uploaded CSV.', 500);
+        }
+
+        // An import replaces every row, so the file it replaces goes to the backups folder first.
+        self::backup('import');
+
+        $backup = $final . '.backup';
+        @unlink($backup);
+        $hadFinal = is_file($final);
+        if ($hadFinal && !@rename($final, $backup)) {
+            @unlink($tmpDest);
+
+            return $fail('Unable to prepare the existing products.csv for replacement.', 500);
+        }
+        if (!@rename($tmpDest, $final)) {
+            if ($hadFinal && is_file($backup)) {
+                @rename($backup, $final);
+            }
+            @unlink($tmpDest);
+
+            return $fail('Unable to replace products.csv.', 500);
+        }
+        @unlink($backup);
+
+        self::invalidateCache();
+
+        return ['ok' => true, 'total' => $rowCount, 'file' => basename($final)];
+    }
+
+    /**
      * Puts one backup back as products.csv. No copy of the file it replaces is saved (asked for
      * Dec 2026: the "Before a restore" copy each one left in the list was confusing); the dialog says so.
      *

@@ -6895,3 +6895,84 @@ html[data-fc-admin-theme='dark'] .fc-admin-menu__option--danger .fc-admin-menu__
         animation: none;
     }
 }
+
+/* —— Settings → Import / Export: a framed tick for each part, as many to a row as fit. Its boxes are the Group
+   Permissions tree's, its drop zone and file row the Address Book's, its backups the Backups dialogs' —— */
+.fc-transfer {
+    scroll-margin-top: 1rem;
+}
+
+.fc-transfer__parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.fc-transfer .fc-transfer__part {
+    gap: 0.65rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--fc-admin-border, #e2e8f0);
+    border-radius: 3px;
+}
+
+.fc-transfer .fc-transfer__part:has(input:checked) {
+    border-color: color-mix(in srgb, var(--fc-princeton-orange, #f67925) 45%, var(--fc-admin-border, #e2e8f0));
+    background: color-mix(in srgb, var(--fc-princeton-orange, #f67925) 3%, var(--fc-admin-surface, #fff));
+}
+
+.fc-transfer__icon {
+    flex-shrink: 0;
+    width: 1.25rem;
+    color: var(--fc-admin-text-muted, #64748b);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+.fc-transfer__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.fc-transfer__name {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--fc-admin-text-heading, #0f172a);
+}
+
+.fc-transfer__hint {
+    color: var(--fc-admin-text-muted, #64748b);
+}
+
+.fc-transfer__part:has(input:disabled) :is(.fc-transfer__icon, .fc-transfer__name, .fc-transfer__hint) {
+    color: inherit;
+}
+
+/* The page scrolls here, so the list takes the room it needs. */
+.fc-transfer .fc-backups__list {
+    max-height: none;
+}
+
+/* A narrow card puts the file's buttons under its name. */
+.fc-transfer .fc-address-book__file {
+    flex-wrap: wrap;
+}
+
+.fc-transfer .fc-address-book__file-text {
+    flex: 1 1 14rem;
+}
+
+.fc-transfer__file-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.fc-transfer__file-actions[inert] {
+    display: none;
+}
+
+.fc-transfer__progress {
+    margin-top: 0.9rem;
+}

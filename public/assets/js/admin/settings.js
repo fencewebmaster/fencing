@@ -20,6 +20,7 @@
         'addresses',
         'project-plan',
         'seo',
+        'import-export',
         'console',
         'minify',
         'site-health',
@@ -81,6 +82,9 @@
         minifyTool: { available: false, path: '', reason: '' },
         minifyBound: false,
         minifyBusy: false,
+        transferParts: [],
+        transferMaxBytes: 0,
+        transferBackups: [],
         csrf: ''
     };
 
@@ -288,8 +292,6 @@
         flash.renderInto(root, flashData);
     }
 
-    var SETTINGS_IO_TOAST_ID = 'fc-settings-io';
-
     function reloadWithNotice(message, type) {
         flash.set(message, type === 'error' ? 'error' : 'success');
         try {
@@ -311,7 +313,6 @@
         var panel = dropdown.querySelector('.fc-products-download-dropdown__panel');
         var exportTrigger = dropdown.querySelector('[data-fc-settings-export]');
         var importTrigger = dropdown.querySelector('[data-fc-settings-import]');
-        var importInput = dropdown.querySelector('[data-fc-settings-import-input]');
 
         function closeMenu() {
             if (!panel || !toggle) {
@@ -364,70 +365,6 @@
             positionMenu();
         }
 
-        function exportSettings() {
-            closeMenu();
-            var link = document.createElement('a');
-            link.href = fcApiUrl('settings', 'action=export');
-            link.download = 'fc-settings-export.json';
-            link.rel = 'noopener';
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-        }
-
-        function importSettingsFile(file) {
-            if (!file) {
-                return;
-            }
-            var name = String(file.name || '').toLowerCase();
-            if (!name.endsWith('.json')) {
-                global.FC.util.toast('error', 'Only .json files can be imported.', SETTINGS_IO_TOAST_ID);
-                return;
-            }
-            if (!state.csrf) {
-                global.FC.util.toast('error', 'Missing security token. Refresh and try again.', SETTINGS_IO_TOAST_ID);
-                return;
-            }
-
-            closeMenu();
-            global.FC.util.toast('saving', 'Importing settings…', SETTINGS_IO_TOAST_ID);
-
-            var formData = new FormData();
-            formData.append('csrf', state.csrf);
-            formData.append('file', file);
-
-            fetch(fcApiUrl('settings', 'action=import'), {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json' },
-                body: formData
-            })
-                .then(function (response) {
-                    return response.json().catch(function () {
-                        return { ok: false, error: 'Invalid server response.' };
-                    });
-                })
-                .then(function (body) {
-                    if ((body.applied || 0) > 0) {
-                        reloadWithNotice(body.message || 'Settings imported.', body.ok ? 'success' : 'error');
-                        return;
-                    }
-                    throw new Error(body.error || body.message || 'Could not import settings.');
-                })
-                .catch(function (error) {
-                    global.FC.util.toast(
-                        'error',
-                        (error && error.message) || 'Could not import settings.',
-                        SETTINGS_IO_TOAST_ID
-                    );
-                })
-                .then(function () {
-                    if (importInput) {
-                        importInput.value = '';
-                    }
-                });
-        }
-
         if (toggle && panel) {
             toggle.addEventListener('click', function (event) {
                 event.preventDefault();
@@ -460,24 +397,21 @@
             );
         }
 
-        if (exportTrigger) {
-            exportTrigger.addEventListener('click', function (event) {
-                event.preventDefault();
-                event.stopPropagation();
-                exportSettings();
-            });
+        /** Both items open Import / Export. This menu hides there, so focus moves to the tab. */
+        function openTransferTab() {
+            closeMenu();
+            switchTab('import-export');
+            document.getElementById('fc-settings-tab-import-export').focus({ preventScroll: true });
         }
 
-        if (importTrigger && importInput) {
-            importTrigger.addEventListener('click', function (event) {
-                event.preventDefault();
-                event.stopPropagation();
-                closeMenu();
-                importInput.click();
-            });
-            importInput.addEventListener('change', function () {
-                var file = importInput.files && importInput.files[0] ? importInput.files[0] : null;
-                importSettingsFile(file);
+        if (exportTrigger) {
+            exportTrigger.addEventListener('click', openTransferTab);
+        }
+
+        if (importTrigger) {
+            importTrigger.addEventListener('click', function () {
+                openTransferTab();
+                global.FC.Settings.tabs.importExport.chooseFile();
             });
         }
     }
@@ -496,6 +430,7 @@
         var minifyActions = document.getElementById('fc-settings-header-actions-minify');
         var siteHealthActions = document.getElementById('fc-settings-header-actions-site-health');
         var phpInfoActions = document.getElementById('fc-settings-header-actions-php-info');
+        var ioMenu = document.querySelector('[data-fc-settings-io-dropdown]');
         var themeDirty = document.getElementById('fc-settings-theme-dirty');
         var brandingDirty = document.getElementById('fc-settings-branding-dirty');
         var fenceColorsDirty = document.getElementById('fc-settings-fence-colors-dirty');
@@ -564,6 +499,9 @@
         if (phpInfoActions) {
             phpInfoActions.classList.toggle('hidden', state.activeTab !== 'php-info');
             phpInfoActions.classList.toggle('flex', state.activeTab === 'php-info');
+        }
+        if (ioMenu) {
+            ioMenu.hidden = state.activeTab === 'import-export';
         }
         if (themeDirty) {
             themeDirty.classList.toggle('hidden', state.activeTab !== 'theme' || !state.themeDirty);
@@ -674,6 +612,7 @@
         var addressesPanel = document.getElementById('fc-settings-panel-addresses');
         var projectPlanPanel = document.getElementById('fc-settings-panel-project-plan');
         var seoPanel = document.getElementById('fc-settings-panel-seo');
+        var importExportPanel = document.getElementById('fc-settings-panel-import-export');
         var consolePanel = document.getElementById('fc-settings-panel-console');
         var minifyPanel = document.getElementById('fc-settings-panel-minify');
         var siteHealthPanel = document.getElementById('fc-settings-panel-site-health');
@@ -708,6 +647,9 @@
         }
         if (seoPanel) {
             seoPanel.classList.toggle('hidden', tabId !== 'seo');
+        }
+        if (importExportPanel) {
+            importExportPanel.classList.toggle('hidden', tabId !== 'import-export');
         }
         if (consolePanel) {
             consolePanel.classList.toggle('hidden', tabId !== 'console');
@@ -920,6 +862,9 @@
         state.minify = Object.assign({ css: true, js: true, adminCss: false, adminJs: false }, data.minify || {});
         state.minifyDefaults = Object.assign({ css: true, js: true, adminCss: false, adminJs: false }, data.minifyDefaults || {});
         state.minifyTool = Object.assign({ available: false, path: '', reason: '' }, data.minifyTool || {});
+        state.transferParts = data.transferParts || [];
+        state.transferMaxBytes = data.transferMaxBytes || 0;
+        state.transferBackups = data.transferBackups || [];
 
         state.themeDirty = false;
         state.brandingDirty = false;
@@ -969,6 +914,7 @@
         global.FC.Settings.tabs.integration.bind();
         global.FC.Settings.tabs.projectPlan.bind();
         global.FC.Settings.tabs.seo.bind();
+        global.FC.Settings.tabs.importExport.bind();
         global.FC.Settings.tabs.console.bind();
         global.FC.Settings.tabs.minify.bind();
         global.FC.Settings.tabs.siteHealth.bind();
@@ -1011,6 +957,7 @@
     global.FC.Settings.state = state;
     global.FC.Settings.flash = flash;
     global.FC.Settings.updateHeaderActions = updateHeaderActions;
+    global.FC.Settings.reloadWithNotice = reloadWithNotice;
     global.FC.Settings.buildFieldCopyButton = buildFieldCopyButton;
     global.FC.Settings.buildViewableImgHtml = buildViewableImgHtml;
     global.FC.Settings.buildImagePlaceholderHtml = buildImagePlaceholderHtml;
