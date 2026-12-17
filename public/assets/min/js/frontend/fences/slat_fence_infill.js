@@ -7,4 +7,5 @@ SlatFenceInfill={settings:{slat_fence_infill:{gate:1065,gate_space_left:20,gate_
                 </div>
             </div>
         `,r=$(e),l=r.find(".fencing-panel-item.long-panel-item").last();if(l.length){l.attr("data-cart-qty",n+1);var s=l.prevAll(".panel-post").first();s.length&&s.attr("data-cart-qty",n+1)}$(e).append(a)}}}};
+/* source 33572fab */
 //# sourceMappingURL=slat_fence_infill.js.map

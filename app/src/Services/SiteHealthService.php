@@ -479,7 +479,13 @@ final class SiteHealthService
         // asset() falls back to the source whenever the min/ copy is missing or older.
         $stale = array_column(array_filter($on, static fn (array $file): bool => !$file['fresh']), 'path');
         if ($stale !== []) {
-            return ['warn', count($stale) . ' of ' . count($on) . ' unminified', 'The full-size ' . self::listSome($stale) . ' are served until they are rebuilt under Settings → Minify CSS & JS (or php build/minify/build.php).' . $offNote];
+            $one = count($stale) === 1;
+            // Live sites have no esbuild, as it is not in git: sent to Settings, their admins found nothing there to rebuild with.
+            $until = MinifyService::tool()['path'] === ''
+                ? 'new copies are pulled. This server has no build tool: run php build/minify/build.php on a developer machine, commit, then git pull here.'
+                : ($one ? 'it is' : 'they are') . ' rebuilt under Settings → Minify CSS & JS (or php build/minify/build.php).';
+
+            return ['warn', count($stale) . ' of ' . count($on) . ' unminified', 'The full-size ' . self::listSome($stale) . ($one ? ' is' : ' are') . ' served until ' . $until . $offNote];
         }
 
         return ['good', 'All ' . count($on) . ' up to date', trim($offNote)];

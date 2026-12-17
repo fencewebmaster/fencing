@@ -334,7 +334,7 @@ final class MinifyService
         $argv = array_merge(
             [$binary, $src, '--minify'],
             self::SYNTAX_FLOOR,
-            ['--sourcemap', '--sources-content=false', '--log-level=error', '--outfile=' . $out]
+            ['--sourcemap', '--sources-content=false', '--log-level=error', '--outfile=' . $out, self::sourceStamp($src)]
         );
         $descriptor = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         $pipes = [];
@@ -361,6 +361,20 @@ final class MinifyService
         }
 
         return '';
+    }
+
+    /**
+     * Ends a copy with a fingerprint of its source, so that no edit leaves the copy as it was. Minifying drops
+     * comments: an edit to a comment alone built the very same copy, git had nothing to commit for it, and a
+     * live site that pulled the edit found its copy older than the source, with no esbuild there to rebuild it
+     * (events.js and functions.js, Dec 2026).
+     */
+    private static function sourceStamp(string $src): string
+    {
+        // Line endings apart: a Windows checkout and a Linux one must build the same copy.
+        $text = str_replace("\r\n", "\n", (string) file_get_contents($src));
+
+        return '--footer:' . pathinfo($src, PATHINFO_EXTENSION) . '=/* source ' . substr(md5($text), 0, 8) . ' */';
     }
 
     /**

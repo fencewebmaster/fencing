@@ -21,6 +21,9 @@ plus source maps, to `public/assets/min/`, at the same relative paths:
   and the few places a source already uses one of them come out in the older form too.
 - Vendor files and anything already named `*.min.js` / `*.min.css` are skipped (they ship minified).
 - In the CSS copies, relative `url()`s get one extra `../` because the copies sit one folder deeper.
+- Each copy ends with a fingerprint of its source (`/* source 1a2b3c4d */`), so any edit changes the copy.
+  Minifying drops comments: without it an edit to a comment alone built the same copy again, git had nothing
+  to commit, and a live site that pulled the edit flagged its copy as older than the source.
 - Copies whose source was deleted are removed, so `public/assets/min/` always mirrors the sources.
 
 ## How the site picks a copy
