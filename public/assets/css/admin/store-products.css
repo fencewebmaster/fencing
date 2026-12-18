@@ -1122,11 +1122,15 @@ html[data-fc-admin-theme='dark'] .fc-sku-qv__stock--onbackorder {
 #fc-sp-edit-modal .fc-sp-sku-check--off i {
     font-size: 0.5rem;
 }
-#fc-sp-edit-modal .fc-sp-sku-check--missing {
+/* --notfound: in the saved store list, but the store's own lookup does not find it. Counted as missing. */
+#fc-sp-edit-modal .fc-sp-sku-check--missing,
+#fc-sp-edit-modal .fc-sp-sku-check--notfound {
     color: #dc2626;
 }
 #fc-sp-edit-modal .fc-sp-sku-check--missing:hover,
-#fc-sp-edit-modal .fc-sp-sku-check--missing:focus-visible {
+#fc-sp-edit-modal .fc-sp-sku-check--missing:focus-visible,
+#fc-sp-edit-modal .fc-sp-sku-check--notfound:hover,
+#fc-sp-edit-modal .fc-sp-sku-check--notfound:focus-visible {
     color: #b91c1c;
 }
 #fc-sp-edit-modal .fc-sp-sku-check--found {
@@ -1403,11 +1407,14 @@ html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--off:hover,
 html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--off:focus-visible {
     color: #fca5a5;
 }
-html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--missing {
+html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--missing,
+html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--notfound {
     color: #f87171;
 }
 html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--missing:hover,
-html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--missing:focus-visible {
+html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--missing:focus-visible,
+html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--notfound:hover,
+html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--notfound:focus-visible {
     color: #fca5a5;
 }
 html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-check--found {
@@ -1531,7 +1538,7 @@ html[data-fc-admin-theme='dark'] #fc-sp-edit-modal .fc-sp-sku-suggest__sku {
     border-style: dashed;
     color: #94a3b8;
 }
-/* Blank or not in the store catalogue — the same tint the Missing SKUs page uses. OFF is settled. */
+/* Blank, not in the store catalogue or not found in the store: the Missing SKUs page's tint. OFF is settled. */
 #fc-sp-edit-modal .fc-sp-field--gap .fc-sp-field-control--sku,
 #fc-gallery-attach-modal .fc-sp-field--gap .fc-sp-field-control--sku {
     border-color: #fca5a5;

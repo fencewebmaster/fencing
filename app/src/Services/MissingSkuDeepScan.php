@@ -86,8 +86,13 @@ final class MissingSkuDeepScan
             return self::failed('The store catalogue is empty.');
         }
 
+        // As the catalogue Scan: a SKU the store does not find is a gap here, and never a lead for one.
+        $skuSet = WcProductSkuIndex::inStoreLookup();
+        $catalogue = array_values(array_filter(
+            $catalogue,
+            static fn (array $row): bool => isset($skuSet[$row['sku']])
+        ));
         $names = array_column($catalogue, 'name', 'sku');
-        $skuSet = WcProductSkuIndex::skuLookup();
         $columns = is_array($payload['columns'] ?? null) ? $payload['columns'] : [];
         $styleColors = StoreProductPresenter::styleColorsMap();
         $styleLabels = StoreProductPresenter::styleLabels();

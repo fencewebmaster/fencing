@@ -3,7 +3,7 @@
  * FC Admin — Product SKUs (route products/product-skus).
  * Every System Products row with its colour SKU fields editable inline — no edit modal; the
  * image and name open a read-only details modal. The SKU switch narrows the list to the rows
- * still blank or unknown to the store catalogue.
+ * still blank, unknown to the store catalogue or not found in the store itself.
  *
  * Read-only template: StoreProductPresenter::missingSkuViewData() guarantees every shape
  * here. Escaping via the global e() helper; the layout's is_array() check is the render gate.

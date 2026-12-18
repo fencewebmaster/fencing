@@ -3,8 +3,8 @@
  *
  * The server renders every row and its colour SKU fields; this file only enhances them:
  * catalogue status ticks, thumbnails, a suggestions popover and a per-row save. SKU semantics
- * (missing / OFF / found, and the suggestion matcher) come from FcAdminSkuFields, exported by
- * products/store-products.js, so the two pages cannot drift apart.
+ * (missing / OFF / found / not found in the store, and the suggestion matcher) come from
+ * FcAdminSkuFields, exported by products/store-products.js, so the two pages cannot drift apart.
  */
 (function (global) {
     'use strict';
@@ -82,6 +82,11 @@
 
     /* ---------------------------------------------------------------- status + thumbnails */
 
+    /* In the saved list, yet the store's own lookup does not find it: a red exclamation, counted as missing. */
+    function storeLacks(value) {
+        return !!SKU && SKU.notInStore(value);
+    }
+
     function paintStatus(field) {
         var input = inputIn(field);
         var btn = field.querySelector('[data-fc-sp-sku-check]');
@@ -91,15 +96,19 @@
         var value = input.value;
         var off = SKU.isOff(value);
         var empty = !off && SKU.normalize(value) === '';
-        var found = !off && !empty && SKU.existsInCatalogue(value);
-        var missing = !off && !empty && !found;
+        var inList = !off && !empty && SKU.existsInCatalogue(value);
+        var notFound = inList && storeLacks(value);
+        var found = inList && !notFound;
+        var missing = !off && !empty && !inList;
 
         btn.classList.toggle('fc-sp-sku-check--off', off);
         btn.classList.toggle('fc-sp-sku-check--empty', empty);
         btn.classList.toggle('fc-sp-sku-check--found', found);
+        btn.classList.toggle('fc-sp-sku-check--notfound', notFound);
         btn.classList.toggle('fc-sp-sku-check--missing', missing);
         input.classList.toggle('fc-sp-field-control--empty', empty);
-        field.classList.toggle('fc-ms-field--gap', empty || missing);
+        // A SKU the store does not find counts as missing: the row's count, the SKU switch and Fill follow this class.
+        field.classList.toggle('fc-ms-field--gap', empty || missing || notFound);
 
         var icon = btn.querySelector('i');
         if (icon) {
@@ -107,7 +116,7 @@
                 ? 'fa-solid fa-circle'
                 : found
                   ? 'fa-solid fa-check'
-                  : empty
+                  : empty || notFound
                     ? 'fa-solid fa-exclamation'
                     : 'fa-solid fa-xmark';
         }
@@ -115,9 +124,11 @@
             ? 'Set to OFF — counted as complete'
             : found
               ? 'Found in store catalogue — click for similar SKUs'
-              : empty
-                ? 'No SKU — click for similar catalogue SKUs'
-                : 'Not in store catalogue — click for similar SKUs';
+              : notFound
+                ? 'Not found in the store — click for similar SKUs'
+                : empty
+                  ? 'No SKU — click for similar catalogue SKUs'
+                  : 'Not in store catalogue — click for similar SKUs';
         btn.setAttribute('aria-label', btn.title);
 
         paintThumb(field, value);
@@ -602,6 +613,7 @@
 
     var DETAILS_STATUS = {
         found: { icon: 'fa-solid fa-check', title: 'Found in store catalogue' },
+        notfound: { icon: 'fa-solid fa-exclamation', title: 'Not found in the store' },
         missing: { icon: 'fa-solid fa-xmark', title: 'Not in store catalogue' },
         empty: { icon: 'fa-solid fa-exclamation', title: 'No SKU' },
         off: { icon: 'fa-solid fa-circle', title: 'Set to OFF — counted as complete' }
@@ -631,7 +643,9 @@
             ? 'off'
             : sku === ''
               ? 'empty'
-              : SKU && SKU.existsInCatalogue(value) ? 'found' : 'missing';
+              : !(SKU && SKU.existsInCatalogue(value))
+                ? 'missing'
+                : storeLacks(value) ? 'notfound' : 'found';
         var status = DETAILS_STATUS[state];
         var meta = SKU && sku !== '' ? SKU.meta(sku) : { name: '', image: '' };
         var image = String(meta.image || '').trim();
@@ -644,6 +658,7 @@
             : global.FC.util.formatHeader(field.getAttribute('data-column') || '');
         var note = {
             found: (SKU && SKU.productName(meta.name)) || 'In store catalogue',
+            notfound: 'Not found in the store',
             missing: 'Not in store catalogue',
             empty: 'No SKU set',
             off: 'Not sold in this colour'
@@ -974,7 +989,8 @@
                 var sku = proposal ? String(proposal.sku || '') : '';
                 var note = proposal ? String(proposal.note || '') : '';
 
-                if (sku && field.classList.contains('fc-ms-field--gap')) {
+                // A proposal the store does not find would leave the gap it was meant to fill.
+                if (sku && !storeLacks(sku) && field.classList.contains('fc-ms-field--gap')) {
                     field.setAttribute('data-fc-ms-scan-sku', sku);
                     fillable++;
                 } else {

@@ -675,24 +675,25 @@ FENCES.cartItems = {
         return total;
     },
 
-    /** Barr post cover qty: regular panel_post vs panel_post_corner. */
+    /** Barr post cover qty: regular panel_post vs panel_post_corner and 1800H Base Plated posts. */
     sumBarrPostCoverQuantities: function(array) {
         var regular = 0;
         var corner = 0;
         (array || []).forEach(function(item) {
             var slug = item && item.slug ? String(item.slug) : '';
             var q = parseInt(item.qty, 10) || 0;
-            if (/^panel_post\+/.test(slug)) {
-                regular += q;
-            } else if (/^panel_post_corner\+/.test(slug)) {
+            // 1800H Base Plated posts are 50x50 (Post Options' note): the regular cover only fits the 50x25 post.
+            if (/^panel_post_corner\+/.test(slug) || slug === 'panel_post+opt-1+1800') {
                 corner += q;
+            } else if (/^panel_post\+/.test(slug)) {
+                regular += q;
             }
         });
         return { regular: regular, corner: corner };
     },
 
     /**
-     * Barr: corner posts use base_plate+post_cover_corner; regular posts use base_plate+post_cover.
+     * Barr: corner and 1800H Base Plated posts use base_plate+post_cover_corner; regular posts use base_plate+post_cover.
      */
     apply_barr_post_cover_rules: function(array, context) {
         if (!FENCES.cartItems.isBarrFence(context)) {
@@ -707,7 +708,7 @@ FENCES.cartItems = {
             return slug !== 'base_plate+post_cover' && slug !== 'base_plate+post_cover_corner';
         });
 
-        if (FENCES.cartItems.needsBarrCornerSkus(context) && counts.corner > 0) {
+        if (counts.corner > 0) {
             array.push({
                 slug: 'base_plate+post_cover_corner',
                 qty: counts.corner

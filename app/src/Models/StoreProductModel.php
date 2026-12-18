@@ -440,8 +440,8 @@ final class StoreProductModel
         }
 
         $styleColors = StoreProductPresenter::styleColorsMap();
-        // Only pay for the WC catalogue index when the incomplete-SKU filter is on.
-        $skuSetLookup = $incompleteOnly ? \Fc\Admin\Services\WcProductSkuIndex::skuLookup() : [];
+        // Only pay for the WC catalogue index, and the store read with it, when the incomplete-SKU filter is on.
+        $skuSetLookup = $incompleteOnly ? \Fc\Admin\Services\WcProductSkuIndex::inStoreLookup() : [];
 
         $matched = 0;
         $unfiltered = 0;

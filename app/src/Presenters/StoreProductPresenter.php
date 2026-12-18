@@ -851,7 +851,8 @@ final class StoreProductPresenter
 
         $skuSet = [];
         if ($error === '' && $rows !== []) {
-            $skuSet = \Fc\Admin\Services\WcProductSkuIndex::skuLookup();
+            // A SKU the store's own lookup does not find counts as missing in the tally, as on Product SKUs.
+            $skuSet = \Fc\Admin\Services\WcProductSkuIndex::inStoreLookup();
         }
 
         $tableHtml = '';
@@ -985,8 +986,9 @@ final class StoreProductPresenter
     /**
      * Product SKUs page (route products/product-skus): every System Products row with its own
      * inline SKU fields. The SKU switch narrows the list to the rows still worth reviewing — the
-     * ones whose colour SKUs are blank or unknown to the store catalogue — and reads the same
-     * `incomplete` parameter, off by default, that the System Products list uses.
+     * ones whose colour SKUs are blank, unknown to the store catalogue or not found in the store
+     * itself — and reads the same `incomplete` parameter, off by default, that the System Products
+     * list uses.
      *
      * @param array<string, string> $query
      * @return array<string, mixed>
@@ -1020,12 +1022,14 @@ final class StoreProductPresenter
         // Fence images live under the planner app root, two levels up from the admin script.
         $plannerBase = UrlHelper::plannerAppBaseFromAdminScript();
         $skuSet = $error === '' ? \Fc\Admin\Services\WcProductSkuIndex::skuLookup() : [];
+        // What fills a field here: a SKU the saved list holds and the store finds.
+        $inStore = array_diff_key($skuSet, \Fc\Admin\Services\WcProductSkuIndex::notInStore($skuSet));
         $proposals = MissingSkuScanService::proposals();
 
         $scanFillable = 0;
         $rows = [];
         foreach (is_array($payload['rows'] ?? null) ? $payload['rows'] : [] as $row) {
-            $summary = self::skusSummary($row, $columns, $styleColors, $skuSet);
+            $summary = self::skusSummary($row, $columns, $styleColors, $inStore);
             // A row with no colour columns has no SKU fields to edit, so it never belongs here.
             if (($summary['total'] ?? 0) === 0) {
                 continue;
@@ -1041,19 +1045,24 @@ final class StoreProductPresenter
             foreach (self::allowedColorColumns($row, $columns, $styleColors) as $column) {
                 $value = trim((string) ($row[$column] ?? ''));
                 $isOff = strtoupper($value) === 'OFF';
-                $isGap = !$isOff && ($value === '' || !isset($skuSet[$value]));
+                // A SKU the store's own lookup does not find is a gap too: the tick was green over a product nobody can buy.
+                $isGap = !$isOff && ($value === '' || !isset($inStore[$value]));
                 // The status the JS would paint anyway, so the page reads correctly before it runs.
                 $status = $isOff ? 'off' : ($value === '' ? 'empty' : ($isGap ? 'missing' : 'found'));
+                // The saved list holds it, so it is not unknown: it is the store that does not find it.
+                if ($status === 'missing' && isset($skuSet[$value])) {
+                    $status = 'notfound';
+                }
 
-                // A researched proposal, re-checked against the catalogue here so a hand-edited
-                // missing-products CSV cannot put an unknown SKU in front of anyone.
+                // A researched proposal, re-checked here so a hand-edited missing-products CSV cannot put an
+                // unknown SKU in front of anyone, nor a scan a SKU the store does not find.
                 $proposal = $proposals[(string) ($row['SLUG'] ?? '') . '|' . $column] ?? null;
                 $scanSku = '';
                 $scanNote = '';
                 if ($isGap && is_array($proposal)) {
                     $scanNote = (string) $proposal['note'];
                     $candidate = (string) $proposal['sku'];
-                    if ($candidate !== '' && isset($skuSet[$candidate])) {
+                    if ($candidate !== '' && isset($inStore[$candidate])) {
                         $scanSku = $candidate;
                         $scanFillable++;
                     }
@@ -1072,16 +1081,18 @@ final class StoreProductPresenter
                     'scan_note'   => $scanNote,
                     'check_class' => 'fc-sp-sku-check--' . $status,
                     'check_icon'  => [
-                        'off'     => 'fa-solid fa-circle',
-                        'found'   => 'fa-solid fa-check',
-                        'missing' => 'fa-solid fa-xmark',
-                        'empty'   => 'fa-solid fa-exclamation',
+                        'off'      => 'fa-solid fa-circle',
+                        'found'    => 'fa-solid fa-check',
+                        'notfound' => 'fa-solid fa-exclamation',
+                        'missing'  => 'fa-solid fa-xmark',
+                        'empty'    => 'fa-solid fa-exclamation',
                     ][$status],
                     'check_title' => [
-                        'off'     => 'Set to OFF — counted as complete',
-                        'found'   => 'Found in store catalogue — click for similar SKUs',
-                        'missing' => 'Not in store catalogue — click for similar SKUs',
-                        'empty'   => 'No SKU — click for similar catalogue SKUs',
+                        'off'      => 'Set to OFF — counted as complete',
+                        'found'    => 'Found in store catalogue — click for similar SKUs',
+                        'notfound' => 'Not found in the store — click for similar SKUs',
+                        'missing'  => 'Not in store catalogue — click for similar SKUs',
+                        'empty'    => 'No SKU — click for similar catalogue SKUs',
                     ][$status],
                 ];
             }

@@ -211,7 +211,12 @@ final class MissingSkuScanService
             return ['ok' => false, 'written' => 0, 'kept' => 0, 'total' => 0, 'error' => 'The store catalogue is empty.'];
         }
 
-        $skuSet = WcProductSkuIndex::skuLookup();
+        // The page counts a SKU the store does not find as missing: here it is a gap, and never an answer to one.
+        $skuSet = WcProductSkuIndex::inStoreLookup();
+        $catalogue = array_values(array_filter(
+            $catalogue,
+            static fn (array $row): bool => isset($skuSet[$row['sku']])
+        ));
         $columns = is_array($payload['columns'] ?? null) ? $payload['columns'] : [];
         $styleColors = StoreProductPresenter::styleColorsMap();
         $initials = StoreProductPresenter::colorInitialsMap();

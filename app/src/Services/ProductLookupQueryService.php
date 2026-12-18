@@ -759,6 +759,56 @@ final class ProductLookupQueryService
     }
 
     /**
+     * Every SKU productIdBySku() and the quick view after it find: a published product's, or a variation's
+     * whose parent is one. Keyed by the SKU uppercased, as productTypesBySku() keys its own. One read of the
+     * store a request, because the products pages ask about every SKU of the saved store list at once, and with
+     * the SKU switch on both the Model and the Presenter ask.
+     *
+     * @return array<string, true>
+     */
+    public static function publishedSkus(): array
+    {
+        static $memo = null;
+        if (is_array($memo)) {
+            return $memo;
+        }
+
+        $pdo = self::pdo();
+        $p = self::table('posts');
+        // Same indexed lookup table as productIdBySku(), with postmeta as the fallback.
+        $lookup = ProductLookupService::metaLookupTable();
+        $skuColumn = $lookup !== null ? 'l.sku' : 'pm.meta_value';
+        $source = $lookup !== null
+            ? "`{$lookup}` l INNER JOIN `{$p}` p ON p.ID = l.product_id"
+            : '`' . self::table('postmeta') . "` pm INNER JOIN `{$p}` p ON p.ID = pm.post_id AND pm.meta_key = '_sku'";
+        // The quick view shows a variation's parent, so the parent has to be a published product too.
+        $stmt = $pdo->query(
+            "SELECT {$skuColumn} AS sku, p.post_type, parent.ID AS parent_id FROM {$source}
+             LEFT JOIN `{$p}` parent ON parent.ID = p.post_parent AND parent.post_type = 'product' AND parent.post_status = 'publish'
+             WHERE {$skuColumn} <> ''
+               AND p.post_type IN ('product', 'product_variation') AND p.post_status = 'publish'
+             ORDER BY p.post_type = 'product' DESC, p.ID DESC"
+        );
+
+        $skus = [];
+        $seen = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $key = strtoupper(trim((string) $row['sku']));
+            // productIdBySku() settles on the first row in this order, so a later one cannot rescue the SKU.
+            if ($key === '' || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            if ($row['post_type'] === 'product' || $row['parent_id'] !== null) {
+                $skus[$key] = true;
+            }
+        }
+        $memo = $skus;
+
+        return $skus;
+    }
+
+    /**
      * WooCommerce's product type for each SKU the store holds (simple, variable, variation, ...), keyed
      * by the SKU uppercased; a SKU the store lacks is left out. Private, draft and pending products count,
      * as in the catalogue export, because WooCommerce's CSV importer matches those SKUs too.

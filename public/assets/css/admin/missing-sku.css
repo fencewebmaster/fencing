@@ -744,8 +744,10 @@ html[data-fc-admin-theme='dark'] .fc-ms-row__style-image {
     font-size: 0.75rem;
 }
 
+/* --notfound: in the saved store list, but the store's own lookup does not find it. Counted as missing. */
 .fc-ms-row .fc-sp-sku-check--off,
-.fc-ms-row .fc-sp-sku-check--missing {
+.fc-ms-row .fc-sp-sku-check--missing,
+.fc-ms-row .fc-sp-sku-check--notfound {
     color: #dc2626;
 }
 
@@ -1645,12 +1647,14 @@ html[data-fc-admin-theme='dark'] .fc-ms-chip--done {
 
 /* Gaps read red, as they do in the row's own fields; hovered, they deepen rather than turn grey. */
 .fc-ms-details__colour--missing,
+.fc-ms-details__colour--notfound,
 .fc-ms-details__colour--empty {
     border-color: color-mix(in srgb, #dc2626 35%, var(--fc-admin-border, #e2e8f0));
     background: color-mix(in srgb, #dc2626 5%, var(--fc-admin-surface, #fff));
 }
 
 .fc-ms-details__colour--missing:hover,
+.fc-ms-details__colour--notfound:hover,
 .fc-ms-details__colour--empty:hover {
     background: color-mix(in srgb, #dc2626 10%, var(--fc-admin-surface, #fff));
 }
@@ -1726,6 +1730,7 @@ html[data-fc-admin-theme='dark'] .fc-ms-chip--done {
 }
 
 .fc-ms-details__colour--missing .fc-ms-details__status,
+.fc-ms-details__colour--notfound .fc-ms-details__status,
 .fc-ms-details__colour--off .fc-ms-details__status {
     color: #dc2626;
 }

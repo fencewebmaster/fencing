@@ -285,13 +285,59 @@ final class WcProductSkuIndex
     }
 
     /**
+     * The SKUs of skuLookup() that the store's own lookup does not find. The saved list keeps Private and draft
+     * products and outlives a removed one, so the Product SKUs page read those as found while the quick view
+     * answered "Not found in the store." None when the store cannot be read: readers then go by the list alone.
+     *
+     * @param array<string, true> $skuSet skuLookup()
+     * @return array<string, true> keyed as the list writes each SKU
+     */
+    public static function notInStore(array $skuSet): array
+    {
+        if ($skuSet === []) {
+            return [];
+        }
+        try {
+            if (empty(ProductLookupQueryService::boot()['ok'])) {
+                return [];
+            }
+            $published = ProductLookupQueryService::publishedSkus();
+        } catch (\Throwable $e) {
+            error_log('FC WcProductSkuIndex::notInStore: ' . $e->getMessage());
+            return [];
+        }
+
+        $notInStore = [];
+        foreach (array_keys($skuSet) as $sku) {
+            if (!isset($published[strtoupper((string) $sku)])) {
+                $notInStore[$sku] = true;
+            }
+        }
+
+        return $notInStore;
+    }
+
+    /**
+     * skuLookup() less notInStore(): the SKUs that count as found on the System Products and Product SKUs
+     * pages, and the only ones Scan and Deep Scan answer a gap with.
+     *
+     * @return array<string, true>
+     */
+    public static function inStoreLookup(): array
+    {
+        $skuSet = self::skuLookup();
+
+        return array_diff_key($skuSet, self::notInStore($skuSet));
+    }
+
+    /**
      * The browser's copy of the catalogue. Colour and description stay server-side: the client
      * uses neither, and 2,800 descriptions would add megabytes to a payload every admin page
      * that touches a SKU field downloads.
      *
      * The slug is the exception: the Product SKUs details modal links each colour to its store page.
      *
-     * @return array{ok:bool,skus:list<string>,products:list<array{sku:string,name:string,image:string,slug:string}>}
+     * @return array{ok:bool,skus:list<string>,products:list<array{sku:string,name:string,image:string,slug:string}>,notInStore:list<string>}
      */
     public static function indexPayload(): array
     {
@@ -305,10 +351,14 @@ final class WcProductSkuIndex
             self::catalogueUnion()
         );
 
+        $skus = array_column($products, 'sku');
+
         return [
             'ok' => true,
-            'skus' => array_column($products, 'sku'),
+            'skus' => $skus,
             'products' => $products,
+            // Of those, the ones the store's own lookup does not find: both products pages count them as missing.
+            'notInStore' => array_map('strval', array_keys(self::notInStore(array_fill_keys($skus, true)))),
         ];
     }
 }

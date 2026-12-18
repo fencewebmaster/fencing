@@ -22,6 +22,8 @@
     var editModalCloseTimer = null;
     var MODAL_TRANSITION_MS = 280;
     var wcSkuSet = null;
+    // Saved-list SKUs the store's own lookup does not find (Private, draft or removed there).
+    var wcNotInStore = null;
     var wcSkuList = null;
     var wcSkuMetaBySku = null;
     var wcProductBase = '';
@@ -245,9 +247,9 @@
         return sku === '' || sku.toUpperCase() === 'OFF';
     }
 
-    /** Counts toward the x/y tally: either a real catalogue SKU, or a deliberate OFF. */
+    /** Counts toward the x/y tally: a deliberate OFF, or a catalogue SKU the store itself finds. */
     function skuCountsAsComplete(value) {
-        return isSkuOffValue(value) || skuExistsInCatalogue(value);
+        return isSkuOffValue(value) || (skuExistsInCatalogue(value) && !skuNotInStore(value));
     }
 
     function skuExistsInCatalogue(value) {
@@ -255,6 +257,11 @@
             return false;
         }
         return wcSkuSet.has(normalizeSkuValue(value));
+    }
+
+    /* The saved list still holds it, so it read as found while its quick view said "Not found in the store." */
+    function skuNotInStore(value) {
+        return !!wcNotInStore && skuExistsInCatalogue(value) && wcNotInStore.has(normalizeSkuValue(value));
     }
 
     function rememberWcSkuMeta(sku, name, image, slug) {
@@ -329,12 +336,20 @@
                         }
                     });
                 }
+                var lacking = new Set();
+                if (body && body.ok && Array.isArray(body.notInStore)) {
+                    body.notInStore.forEach(function (sku) {
+                        lacking.add(normalizeSkuValue(sku));
+                    });
+                }
                 wcSkuSet = set;
                 wcSkuList = list;
+                wcNotInStore = lacking;
                 return wcSkuSet;
             })
             .catch(function () {
                 wcSkuSet = new Set();
+                wcNotInStore = new Set();
                 wcSkuList = [];
                 wcSkuMetaBySku = Object.create(null);
                 return wcSkuSet;
@@ -1379,17 +1394,21 @@
             // OFF is deliberate, so it counts as complete, but stays visually distinct (red dot).
             var off = isSkuOffValue(value);
             var empty = !off && normalizeSkuValue(value) === '';
-            var found = !off && !empty && skuExistsInCatalogue(value);
-            var missing = !off && !empty && !found;
+            var inList = !off && !empty && skuExistsInCatalogue(value);
+            // In the saved list, yet the store does not find it: a red exclamation, counted as missing.
+            var notFound = inList && skuNotInStore(value);
+            var found = inList && !notFound;
+            var missing = !off && !empty && !inList;
             checkBtn.classList.toggle('fc-sp-sku-check--off', off);
             checkBtn.classList.toggle('fc-sp-sku-check--empty', empty);
             checkBtn.classList.toggle('fc-sp-sku-check--found', found);
+            checkBtn.classList.toggle('fc-sp-sku-check--notfound', notFound);
             checkBtn.classList.toggle('fc-sp-sku-check--missing', missing);
 
             // Same gap tint as the Missing SKUs page: anything not in the catalogue, OFF aside.
             var skuField = checkBtn.closest('.fc-sp-field--sku');
             if (skuField) {
-                skuField.classList.toggle('fc-sp-field--gap', empty || missing);
+                skuField.classList.toggle('fc-sp-field--gap', empty || missing || notFound);
             }
 
             var icon = checkBtn.querySelector('i');
@@ -1398,7 +1417,7 @@
                     icon.className = 'fa-solid fa-circle';
                 } else if (found) {
                     icon.className = 'fa-solid fa-check';
-                } else if (empty) {
+                } else if (empty || notFound) {
                     icon.className = 'fa-solid fa-exclamation';
                 } else {
                     icon.className = 'fa-solid fa-xmark';
@@ -1417,6 +1436,12 @@
                     'SKU found in store catalogue. Open similar SKUs.'
                 );
                 checkBtn.title = 'Found in store catalogue — click for similar SKUs';
+            } else if (notFound) {
+                checkBtn.setAttribute(
+                    'aria-label',
+                    'SKU not found in the store. Open similar SKUs.'
+                );
+                checkBtn.title = 'Not found in the store — click for similar SKUs';
             } else if (empty) {
                 checkBtn.setAttribute(
                     'aria-label',
@@ -4164,6 +4189,7 @@
         isOff: isSkuOffValue,
         countsAsComplete: skuCountsAsComplete,
         existsInCatalogue: skuExistsInCatalogue,
+        notInStore: skuNotInStore,
         suggest: suggestSkusFor,
         productName: formatProductName,
         productUrl: productUrlForSku,
